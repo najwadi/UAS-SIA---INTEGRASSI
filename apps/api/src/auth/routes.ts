@@ -1,5 +1,5 @@
 import { demoRoles } from "../../../../shared/demo-accounts.ts";
-import { digest } from "./password.ts";
+import { digest, verifyPassword } from "./password.ts";
 import {
 	sessionToken,
 	actor,
@@ -19,28 +19,64 @@ export function authentication(app, pool) {
 	}));
 	app.post("/auth/login", async (req, reply) => {
 		const input = body(req);
-		const role = input.demoRole;
-		if (Object.keys(input).length !== 1 || !demoRoles.includes(role))
+		const keys = Object.keys(input);
+		if (
+			!keys.length ||
+			keys.some((k) => !["demoRole", "email", "password"].includes(k))
+		)
+			fail(403, "Format permintaan masuk tidak valid.");
+		const hasRole = input.demoRole !== undefined;
+		const role = hasRole ? String(input.demoRole) : null;
+		if (hasRole && !demoRoles.includes(role as (typeof demoRoles)[number]))
 			fail(403, "Pilih salah satu kartu akun demo.");
-const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+		const email = role
+			? `${role}@andira.test`
+			: typeof input.email === "string"
+				? input.email.trim().toLowerCase()
+				: "";
+		if (!email) fail(401, "Pilih akun demo atau masukkan email yang valid.");
+		const password =
+			typeof input.password === "string" ? input.password : "";
+		if (!password) fail(401, "Kata sandi wajib diisi.");
 		const db = pool.database;
+		const found = await db
+			.prepare(
+				"SELECT u.id,u.password_hash,g.role_code,g.unit_code FROM users u JOIN user_roles g ON u.id=g.user_id WHERE u.active=1 AND u.email=? AND (? IS NULL OR g.role_code=?) AND g.unit_code='PKS' LIMIT 1",
+			)
+			.bind(email, role, role)
+			.first();
+		if (
+			!found ||
+			typeof found.password_hash !== "string" ||
+			!verifyPassword(password, found.password_hash)
+		)
+			fail(401, "Kata sandi salah atau akun tidak aktif.");
+		const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 		const result = await db.batch([
 			db.prepare(
 				"DELETE FROM sessions WHERE expires_at<=CURRENT_TIMESTAMP OR revoked=1",
 			),
 			db
 				.prepare(
-					"INSERT INTO sessions(token_hash,user_id,role_code,unit_code,expires_at) SELECT ?,u.id,g.role_code,g.unit_code,datetime('now','+8 hours') FROM users u JOIN user_roles g ON u.id=g.user_id WHERE u.active=1 AND u.email=? AND g.role_code=? AND g.unit_code='PKS'",
+					"INSERT INTO sessions(token_hash,user_id,role_code,unit_code,expires_at) VALUES(?,?,?,?,datetime('now','+8 hours'))",
 				)
-				.bind(digest(req.salesPartner?"sales-partner:"+token:token), role + "@andira.test", role),
+				.bind(
+					digest(req.salesPartner ? "sales-partner:" + token : token),
+					found.id,
+					found.role_code,
+					found.unit_code,
+				),
 		]);
 		if (result[1].meta.changes !== 1) fail(403, "Akun latihan belum aktif.");
 		if (req.pagesClient) return { ok: true, session: token };
+		const secure = req.https ? "; Secure" : "";
 		reply.header(
 			"Set-Cookie",
 			"andira_session=" +
 				token +
-				"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800",
+				"; Path=/" +
+				secure +
+				"; HttpOnly; SameSite=Strict; Max-Age=28800",
 		);
 		return { ok: true };
 	});
@@ -77,9 +113,12 @@ const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 			.bind(digest(sessionToken(req)))
 			.run();
 		if (req.pagesClient) return { ok: true };
+		const secure = req.https ? "; Secure" : "";
 		reply.header(
 			"Set-Cookie",
-			"andira_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
+			"andira_session=; Path=/" +
+				secure +
+				"; HttpOnly; SameSite=Strict; Max-Age=0",
 		);
 		return { ok: true };
 	});

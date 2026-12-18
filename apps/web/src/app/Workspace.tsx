@@ -364,6 +364,29 @@ type Model = {
 	rows: CellRow[];
 	extra: CellRow[];
 };
+function allowedTabs(user: User) {
+	const has = (p: string) => user.permissions.includes(p);
+	return Object.fromEntries(
+		Object.entries(tabs)
+			.filter(
+				([key]) =>
+					has("read") || ["support", "reports", "profile"].includes(key),
+			)
+			.filter(([k]) =>
+				k === "support"
+					? Object.values(workflows).some((f) => canRead(f, user.permissions))
+					: k === "sales"
+						? has("sales.read")
+						: k === "hr"
+							? has("hr.read")
+							: k === "payroll"
+								? has("payroll.read") || has("payroll.batch")
+								: k === "finance"
+									? has("finance.read")
+									: true,
+			),
+	);
+}
 async function loadModel(
 	tab: string,
 	doc: string | null,
@@ -375,6 +398,7 @@ async function loadModel(
 			model.masters = await api("masters");
 		return model;
 	}
+	if (!doc && !allowedTabs(user)[tab]) return model;
 	if (
 		!doc &&
 		["support", "reports", "profile"].includes(tab) &&
@@ -413,7 +437,7 @@ async function loadModel(
 			api<CellRow[]>("inventory/balances"),
 			api<CellRow[]>("inventory/movements"),
 		]);
-	else
+	else if (tab === "ledger")
 		[model.rows, model.extra] = await Promise.all([
 			api<CellRow[]>("accounting/journals"),
 			api<CellRow[]>("accounting/trial-balance"),
@@ -525,35 +549,15 @@ export function Workspace() {
 				? "Jenis master · " +
 					(Object.hasOwn(labels, category) ? labels[category] : category)
 				: "";
-	const title = doc
-		? (d?.number ?? "Detail dokumen")
-		: tab === "dashboard"
-			? "Dashboard " + pageFor(user?.role ?? "").name
-			: (tabs[tab] ?? "Buku besar");
-	const items = user
-		? Object.fromEntries(
-				Object.entries(tabs)
-					.filter(
-						([key]) =>
-							has("read") || ["support", "reports", "profile"].includes(key),
-					)
-					.filter(([k]) =>
-						k === "support"
-							? Object.values(workflows).some((f) =>
-									canRead(f, user.permissions),
-								)
-							: k === "sales"
-								? has("sales.read")
-								: k === "hr"
-									? has("hr.read")
-									: k === "payroll"
-										? has("payroll.read") || has("payroll.batch")
-										: k === "finance"
-											? has("finance.read")
-											: true,
-					),
-			)
-		: {};
+	const items = user ? allowedTabs(user) : {};
+	const blockedView = Boolean(user && !doc && tab !== "dashboard" && !items[tab]);
+	const title = blockedView
+		? "Akses terbatas"
+		: doc
+			? (d?.number ?? "Detail dokumen")
+			: tab === "dashboard"
+				? "Dashboard " + pageFor(user?.role ?? "").name
+				: (tabs[tab] ?? "Akses terbatas");
 	return (
 		<ReferenceProvider>
 			<div className={user ? "portal-frame" : "auth-frame"}>
@@ -659,7 +663,16 @@ export function Workspace() {
 												<a href={"/workspace?view=" + tab}>Hapus filter</a>
 											</div>
 										)}
-										{tab === "dashboard" && !d ? (
+										{blockedView ? (
+											<section>
+												<h2>Menu tidak tersedia</h2>
+												<p>
+													Peran aktif Anda tidak memiliki akses ke halaman ini atau
+													alamat menu tidak dikenali.
+												</p>
+												<a href="/workspace">Kembali ke Dashboard</a>
+											</section>
+										) : tab === "dashboard" && !d ? (
 											payrollHome ? (
 												<PayrollDashboard
 													key={[user.id, user.role, user.unit].join(":")}

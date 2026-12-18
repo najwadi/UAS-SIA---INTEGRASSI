@@ -1,5 +1,5 @@
 import {payrollFields,payrollWarning} from "./payroll-assistance";
-import {units} from "../../app/fixed";
+import { units, parseUnits } from "../../app/fixed";
 import { AmountHint, Automatic, NoteSelect, documentNumber } from "../../app/AssistedFields";
 import { ReviewFields } from "../../app/RecordTools";
 import { ErrorHelp } from "../../app/ErrorHelp";
@@ -152,7 +152,7 @@ function Input({ config,context }: { config: Field; context:string }) {
 					defaultValue={config.initial}
 					placeholder={config.example}
 					inputMode={config.type === "number" ? "decimal" : undefined}
-					min={config.min} step={config.step??(config.type === "number" ? "any" : undefined)}
+					min={config.min ?? (config.type === "number" ? 0 : undefined)} step={config.step??(config.type === "number" ? "any" : undefined)}
 				/>
 			)}
 			{rupees&&<AmountHint id={id+"-amount"} value={amountHint}/>}{config.help&&<small id={id+"-guide"} className="field-help">{config.help}</small>}
@@ -722,7 +722,7 @@ function Payroll({
 									submit="Hitung dan simpan"
 								/>
 							)}
-						{allowed("verify") && r.state === "draft" && (
+						{allowed("verify") && r.state === "draft" && r.created_by !== user.id && (
 							<Form
 								title="Verifikasi komponen dan alokasi"
 								fields={[notes("Catatan verifikasi")]}
@@ -731,16 +731,20 @@ function Payroll({
 								}
 							/>
 						)}
-						{allowed("approve") && r.state === "verified" && (
-							<Form
-								title="Setujui payroll"
-								fields={[notes("Catatan persetujuan")]}
-								save={(v) =>
-									save(`payroll/runs/${r.id}/approve`, v, Number(r.version))
-								}
-							/>
-						)}
 						{allowed("approve") &&
+							r.state === "verified" &&
+							r.created_by !== user.id &&
+							r.verified_by !== user.id && (
+								<Form
+									title="Setujui payroll"
+									fields={[notes("Catatan persetujuan")]}
+									save={(v) =>
+										save(`payroll/runs/${r.id}/approve`, v, Number(r.version))
+									}
+								/>
+							)}
+						{allowed("approve") &&
+							r.created_by !== user.id &&
 							["draft", "verified", "approved"].includes(text(r.state)) && (
 								<Form
 									title="Kembalikan payroll"
@@ -1151,7 +1155,13 @@ function Finance({
  validate={v=>{
  const selected=Array.from({length:voucherRows},(_,i)=>v["itemId-"+i]).filter(Boolean);
  if(new Set(selected).size!==selected.length)return "Kewajiban yang sama sudah dipilih. Gunakan satu baris per kewajiban.";
- return Array.from({length:voucherRows},(_,i)=>i).some(i=>units(v["amount-"+i])>units(data.liabilities.find(x=>String(x.id)===v["itemId-"+i])?.outstanding_amount))?"Nominal melebihi sisa kewajiban.":"";
+ for(let i=0;i<voucherRows;i++){
+  const amount=parseUnits(v["amount-"+i],2);
+  if(amount===null||amount<=0n)return `Nominal baris ${i+1} harus angka positif maksimal 2 desimal.`;
+  const outstanding=units(data.liabilities.find(x=>String(x.id)===v["itemId-"+i])?.outstanding_amount);
+  if(amount>outstanding)return "Nominal melebihi sisa kewajiban.";
+ }
+ return "";
  }}
 							fields={[
 								banks,
@@ -1199,12 +1209,17 @@ function Finance({
 							save={(v) => {
 								const l = voucherLines?.find((x) => String(x.id) === v.lineId),
 									header = data.vouchers?.find((x) => x.id === l?.voucher_id);
-								const prior = data.attempts?.find((x) => x.line_id === l?.id);
+								const maxPrior = Math.max(
+									0,
+									...(data.attempts ?? [])
+										.filter((x) => x.line_id === l?.id)
+										.map((x) => Number(x.id)),
+								);
 								return save(
 									`finance/payment-voucher-lines/${v.lineId}/execute`,
 									{},
 									Number(header?.version),
-									`payment-${v.lineId}-${prior?.id ?? 0}`,
+									`payment-${v.lineId}-${maxPrior}`,
 								);
 							}}
 						/>

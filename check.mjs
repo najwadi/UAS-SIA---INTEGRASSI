@@ -3,6 +3,7 @@ import worker from "./dist/server/index.js";
 import { database } from "./mock-d1.mjs";
 const DB = database();
 const origin = "https://demo.invalid";
+const password = "Andira2026!";
 let cookie = "";
 let count = 0,
 	errors = 0;
@@ -25,18 +26,24 @@ async function api(path, body, expect = 200, headers = {}) {
 	}
 	return data;
 }
+const cycles = (await api("demo/cycles")).data;
+assert.equal(cycles.length, 4);
 const roles = (await api("auth/demo-accounts")).roles;
 assert.equal(roles.length, 15);
 await api("auth/me", undefined, 401);
 await api("auth/login", { demoRole: "not_a_role" }, 403);
+await api("auth/login", { demoRole: "admin" }, 401);
+await api("auth/login", { demoRole: "admin", password: "wrong-password" }, 401);
 for (const demoRole of roles) {
-	await api("auth/login", { demoRole });
+	await api("auth/login", { demoRole, password });
 	const me = await api("auth/me");
 	assert.equal(me.role, demoRole);
 	assert.equal(me.unit, "PKS");
 	await api("profile");
 	if (demoRole === "akuntansi") {
+		assert.ok(me.permissions.includes("period"));
 		const lines = await api("accounting/journals");
+		assert.ok("settlement_id" in lines[0]);
 		assert.ok(
 			lines.every(
 				(row) =>
@@ -96,7 +103,7 @@ assert.equal(
 	16150000,
 );
 assert.equal(DB.db.prepare("pragma foreign_key_check").all().length, 0);
-await api("auth/login", { demoRole: "gudang" });
+await api("auth/login", { demoRole: "gudang", password });
 const master = Object.fromEntries(
 	(await api("masters")).map((r) => [r.code, r.id]),
 );
@@ -115,9 +122,9 @@ assert.ok(id);
 const doc = "documents/" + id;
 await api(doc + "/submit", {}, 200, { "if-match": '"1"' });
 await api(doc + "/approve", {}, 403, { "if-match": '"2"' });
-await api("auth/login", { demoRole: "manajer" });
+await api("auth/login", { demoRole: "manajer", password });
 await api(doc + "/approve", {}, 200, { "if-match": '"2"' });
-await api("auth/login", { demoRole: "akuntansi" });
+await api("auth/login", { demoRole: "akuntansi", password });
 const post = () =>
 	api(doc + "/post", {}, 200, {
 		"if-match": '"3"',

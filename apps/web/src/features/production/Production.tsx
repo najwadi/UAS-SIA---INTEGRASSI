@@ -1,4 +1,5 @@
-import {units,fixed} from "../../app/fixed";
+import { units, fixed, parseUnits } from "../../app/fixed";
+import { OFFICIAL_SHIFTS } from "../../../../../shared/trade";
 import {timing,deriveTiming,checkTime,elapsed} from "./assistance";
 import { ErrorHelp } from "../../app/ErrorHelp";
 import { Reference } from "../../app/References";
@@ -27,7 +28,9 @@ type Report = Record<string, CellRow[]>;
 const num = (key: string, label: string, initial?: string): Field => ({
 	...field(key, label, "number"),
 	initial,
+	min: 0,
 });
+const shiftOptions: Option[] = OFFICIAL_SHIFTS.map(([v, l]) => [v, l]);
 
 const title: Record<string, string> = {
 	draft: "Draf",
@@ -102,12 +105,16 @@ export function Production({
 	const ref = {...field("reference", "Referensi transaksi"),auto:"PRD"},
 		dt = onDate("date", "Tanggal transaksi"),
 		loc = choose("locationId", "Lokasi persediaan", ids("location"));
-	const batches = (states: string[]) =>
+	const batches = (states: string[], excludeSelf = false) =>
 		choose(
 			"batchId",
 			"Batch",
 			pick(
-				report.batches.filter((r) => states.includes(String(r.state))),
+				report.batches.filter(
+					(r) =>
+						states.includes(String(r.state)) &&
+						(!excludeSelf || r.submitted_by !== user.id),
+				),
 				(r) => String(r.reference),
 			),
 			states.includes("draft")
@@ -145,7 +152,12 @@ export function Production({
  groups={command==="weigh"?{ticket:"Tiket dan waktu timbang",source:"Asal dan kendaraan",gross:"Hasil timbang",decision:"Keputusan mutu"}:undefined}
  validate={command==="batches"?checkTime:command==="qc"?v=>{
  const output=report.outputs.find(o=>String(o.id)===v.outputId);
- return output&&units(v.qty,3)>units(output.remaining,3)?"Jumlah melebihi sisa karantina sebesar "+decimal(fixed(units(v.qty,3)-units(output.remaining,3),3))+" kg. QC perlu memeriksa hasil yang sudah dirilis.":"";
+ if(v.qty){
+  const q=parseUnits(v.qty,3);
+  if(q===null||q<=0n)return "Jumlah disposisi harus berupa angka positif maksimal 3 desimal.";
+  if(output&&q>units(output.remaining,3))return "Jumlah melebihi sisa karantina sebesar "+decimal(fixed(q-units(output.remaining,3),3))+" kg. QC perlu memeriksa hasil yang sudah dirilis.";
+ }
+ return "";
  }:undefined}
  derive={command==="batches"?deriveTiming:(v,base)=>base.filter(f=>f.name==="vendorId"?v.source==="purchase":f.name==="returnReference"?v.decision==="reject":f.name==="locationId"&&command==="qc"?["release","downgrade"].includes(v.decision):true).map(f=>{
  if(command==="qc"&&f.name==="note")return {...f,depends:v.decision,choices:v.decision==="release"?["Memenuhi spesifikasi","Sesuai hasil uji laboratorium"]:v.decision==="hold"?["Menunggu hasil uji","Perlu uji ulang"]:["Di luar spesifikasi","Sesuai hasil uji laboratorium","Perlu penanganan lanjutan"]};
@@ -308,7 +320,7 @@ export function Production({
 										title={"Ubah shift · " + editing.reference}
 										fields={[
 											{
-												...field("shift", "Shift"),
+												...choose("shift", "Shift", shiftOptions),
 												initial: String(editing.shift_name),
 											},
 											...timing(String(editing.shift_minutes),String(editing.downtime),String(editing.stop_reason??"")),
@@ -331,7 +343,7 @@ export function Production({
 							{...field("reference", "Nomor batch"),auto:"BATCH"},
 							dt,
 							choose("centerId", "Pusat biaya", ids("cost_center")),
-							choose("shift","Shift",[["Pagi","Pagi"],["Siang","Siang"],["Sore","Sore"],["Malam","Malam"]]),
+							{ ...choose("shift", "Shift", shiftOptions), initial: "Shift 1" },
 ...timing(),
 						])}
 						<label>
@@ -355,9 +367,25 @@ export function Production({
 						<Form
 							title="Catat pemakaian dan hasil"
  validate={v=>{
+ let rawInput=0n;
  for(let i=0;"stock"+i in v;i++){
- const s=report.stocks[opts.findIndex(([id])=>id===v["stock"+i])];
- if(s&&units(v["qty"+i],3)>units(s.qty,3))return "Lot "+s.lot+" kurang "+decimal(fixed(units(v["qty"+i],3)-units(s.qty,3),3))+" "+s.uom+". Kurangi pemakaian atau tambah lot bahan lain. Gudang dapat memeriksa saldo penerimaan.";
+  const q=parseUnits(v["qty"+i],3);
+  if(q===null||q<=0n)return `Kuantitas bahan ${i+1} harus berupa angka positif maksimal 3 desimal.`;
+  const s=report.stocks[opts.findIndex(([id])=>id===v["stock"+i])];
+  if(s&&q>units(s.qty,3))return "Lot "+s.lot+" kurang "+decimal(fixed(q-units(s.qty,3),3))+" "+s.uom+". Kurangi pemakaian atau tambah lot bahan lain. Gudang dapat memeriksa saldo penerimaan.";
+  if(s&&(s.item==="TBS"||s.location==="ULANG"))rawInput+=q;
+ }
+ const cpo=parseUnits(v.cpo,3), pk=parseUnits(v.pk,3);
+ if(cpo===null||cpo<0n)return "Hasil CPO harus berupa angka 0 atau positif maksimal 3 desimal.";
+ if(pk===null||pk<0n)return "Hasil PK harus berupa angka 0 atau positif maksimal 3 desimal.";
+ const overhead=parseUnits(v.overhead||"0",2);
+ if(overhead===null||overhead<0n)return "Overhead sementara harus berupa angka 0 atau positif maksimal 2 desimal.";
+ if(cpo+pk>rawInput)return `Total hasil CPO dan PK (${decimal(fixed(cpo+pk,3))} kg) melebihi total bahan baku TBS/olah ulang (${decimal(fixed(rawInput,3))} kg).`;
+ const batch=drafts.find(r=>String(r.id)===v.batchId);
+ if(batch){
+  const effective=Math.max(0,Number(batch.shift_minutes)-Number(batch.downtime));
+  const capacity=BigInt(effective)*500000n;
+  if(rawInput>capacity)return `Total pemakaian bahan baku melebihi kapasitas efektif shift (${decimal(fixed(capacity,3))} kg pada 30 ton/jam).`;
  }
  return "";
  }}
@@ -379,10 +407,10 @@ export function Production({
 									choose(`stock${i}`, `Lot bahan ${i + 1}`, opts),
 									num(`qty${i}`, `Kuantitas bahan ${i + 1} (satuan stok)`),
 								]).flat(),
-								num("cpo", "Hasil CPO (kg)"),
-								num("pk", "Hasil PK (kg)"),
+								{ ...num("cpo", "Hasil CPO (kg)"), step: "0.001" },
+								{ ...num("pk", "Hasil PK (kg)"), step: "0.001" },
 								{ ...field("reason", "Alasan jika hasil nol"), optional: true },
-								num("overhead", "Overhead sementara (Rp)", "0"),
+								{ ...num("overhead", "Overhead sementara (Rp)", "0"), step: "0.01" },
 							]}
 							save={(v) =>
 								send("process", {
@@ -471,7 +499,7 @@ export function Production({
 									ref,
 									dt,
 									{
-										...batches(["submitted"]),
+										...batches(["submitted"], true),
 										initial: selected?.batch_id
 											? String(selected.batch_id)
 											: undefined,
@@ -481,7 +509,7 @@ export function Production({
 								{form("return", "Kembalikan laporan", [
 									ref,
 									dt,
-									batches(["submitted", "approved"]),
+									batches(["submitted", "approved"], true),
 									notes("Alasan pengembalian"),
 								])}
 							</>

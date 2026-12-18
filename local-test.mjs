@@ -20,8 +20,11 @@ for(const first of [true,false]){
  return res.json()
  }
  assert.equal((await fetch(origin+'/workspace')).status,200);
+ assert.equal((await api('demo/cycles')).data.length,4);
  assert.equal((await api('auth/demo-accounts')).roles.length,15);
- await api('auth/login',{demoRole:'admin'});
+ const badLogin=await fetch(origin+'/api/v1/auth/login',{method:'POST',headers:{origin,'content-type':'application/json','x-andira-client':'portal'},body:JSON.stringify({demoRole:'admin',password:'salah'})});
+ assert.equal(badLogin.status,401);
+ await api('auth/login',{demoRole:'admin',password:'Andira2026!'});
  if(first)await api('positions',{title:'Uji persistensi',grade:'G2',salary:'5000000',previousId:-1});
  assert.equal((await api('positions')).filter(r=>r.title==='Uji persistensi').length,1);
  await api('auth/logout',{});

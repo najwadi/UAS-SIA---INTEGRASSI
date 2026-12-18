@@ -115,6 +115,7 @@ const portal = {
 		)
 			return json({ message: "Akses ditolak." }, 403);
 		const req = {
+			https: url.protocol === "https:",
 			salesPartner:pagesClient && request.headers.get("origin")===salesOrigin,
 			pagesClient,
 			method,
@@ -163,7 +164,8 @@ const portal = {
 			},
 		};
 		try {
-			if (path === "/api/v1/auth/login") await initialise(db);
+			if (path === "/api/v1/auth/login" || path === "/api/v1/demo/cycles")
+				await initialise(db);
 			if (path === "/api/v1/demo/cycles")
 				return json({
 					data: (

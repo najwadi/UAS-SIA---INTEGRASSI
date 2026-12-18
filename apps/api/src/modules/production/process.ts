@@ -1,4 +1,5 @@
 import { checkLotDate, claimRawLot } from "./chronology.ts";
+import { OFFICIAL_SHIFT_CODES } from "../../../../../shared/trade.ts";
 import { lockPeriod } from "../m3/shared.ts";
 import { audit, fail, id, str, type Actor } from "../../core/foundation.ts";
 import {
@@ -131,6 +132,15 @@ export async function receive(db: DB, a: Actor, b: Input) {
 		},
 	);
 }
+function validShift(value: unknown) {
+	const shift = str(value, 32);
+	if (!OFFICIAL_SHIFT_CODES.includes(shift))
+		fail(
+			422,
+			"Pilih shift resmi PKS Karang Anyar: Shift 1, Shift 2, atau Shift 3.",
+		);
+	return shift;
+}
 function shiftTiming(b:Input) {
  const minutes=Number(b.minutes),down=Number(b.downtime??0);
  if(!Number.isInteger(minutes)||minutes<1||minutes>1440)fail(422,"Durasi kerja harus 1–1.440 menit. Untuk 8 jam, isi 480.");
@@ -142,7 +152,7 @@ export async function createBatch(db: DB, a: Actor, b: Input) {
 	const day = date(b.date),
 		ref = reference(b.reference),
 		center = await master(db, a, b.centerId, "cost_center");
-	const {minutes,down,reason}=shiftTiming(b);
+	const {minutes,down,reason}=shiftTiming(b),shift=validShift(b.shift);
 	const [found] = await db.query(
 		"SELECT * FROM payroll_batches WHERE unit_code=? AND reference=? FOR UPDATE",
 		[a.unit, ref],
@@ -164,7 +174,7 @@ export async function createBatch(db: DB, a: Actor, b: Input) {
 		);
 	await db.query(
 		"INSERT INTO production_batches(id,day,shift_name,shift_minutes,downtime,stop_reason) VALUES(?,?,?,?,?,?)",
-		[key, day, str(b.shift, 32), minutes, down,reason],
+		[key, day, shift, minutes, down, reason],
 	);
 	return { id: key };
 }
@@ -176,7 +186,7 @@ export async function reviseBatch(db: DB, a: Actor, b: Input) {
 			"Batch sudah berubah. Produksi perlu membuka ulang Pengolahan batch dan memilih draf terbaru.",
 		);
 	await lockPeriod(db, d.business_day);
-	const {minutes,down,reason}=shiftTiming(b),shift=str(b.shift,32);
+	const {minutes,down,reason}=shiftTiming(b),shift=validShift(b.shift);
 	await db.query(
 		"UPDATE production_batches SET shift_name=?, shift_minutes=?, downtime=?,stop_reason=?,version=version+1 WHERE id=?",
 		[shift, minutes, down, reason,d.id],

@@ -2,6 +2,7 @@ import { Loading } from "./Loading";
 import { useEffect, useState } from "react";
 
 import { PortalBrand, Icon } from "./PortalShell";
+import { api } from "./workspace-api";
 const cycleInfo: Record<string, [string, string]> = {
 	purchase: ["purchase", "Pengadaan, penerimaan barang, dan utang pemasok."],
 	production: [
@@ -23,23 +24,20 @@ export function App() {
 	const [view, setView] = useState<Load>({ status: "loading" });
 	const [attempt, retry] = useState(0);
 	useEffect(() => {
-		const abort = new AbortController();
+		let live = true;
 		async function load() {
 			setView({ status: "loading" });
 			try {
-				const res = await fetch("/api/v1/demo/cycles", {
-					signal: abort.signal,
-					cache: attempt ? "reload" : "default",
-				});
-				if (!res.ok) throw new Error();
-				const { data } = await res.json();
-				setView({ status: "ready", cycles: data });
+				const { data } = await api<{ data: Cycle[] }>("demo/cycles");
+				if (live) setView({ status: "ready", cycles: data });
 			} catch {
-				if (!abort.signal.aborted) setView({ status: "failed" });
+				if (live) setView({ status: "failed" });
 			}
 		}
 		void load();
-		return () => abort.abort();
+		return () => {
+			live = false;
+		};
 	}, [attempt]);
 	return (
 		<div className="public-page">

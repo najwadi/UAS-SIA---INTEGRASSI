@@ -39,7 +39,7 @@ export function applicable(d:Data,f:CellRow,i:CellRow){
  const paid=d.allocations.filter(a=>a.invoice_id===i.id&&!a.reversed_by&&d.funds.some(x=>x.id===a.fund_id&&x.order_id===f.order_id)).reduce((s,a)=>s+units(a.amount),0n);
  return lesser(maximum,limit-paid);
 }
-export function saleFields(kind:string,v:Record<string,string>,fields:Field[],d:Data):Field[]{
+export function saleFields(kind:string,v:Record<string,string>,fields:Field[],d:Data,userId?:number):Field[]{
  const row=(key:string,id:string)=>d[key]?.find(x=>String(x.id)===id);
  const selected=row("funds",v.fundId);
  const line=row("lines",v.lineId);
@@ -87,7 +87,8 @@ export function saleFields(kind:string,v:Record<string,string>,fields:Field[],d:
  if(kind==="returns"&&f.name==="controlId")return filter("controls",c=>weight(c.qty)>weight(c.returned_qty),kind,"Semua serah terima sudah diretur atau belum tersedia.");
  if(kind==="reverse"&&f.name==="allocationId")return filter("allocations",a=>!a.reversed_by,kind,"Belum ada alokasi aktif. Finance dapat memeriksa pembayaran pelanggan.");
  if(kind==="refund-pay"&&f.name==="refundId")return filter("refunds",r=>!!r.approved_doc&&!r.paid_tx,kind,"Periksa persetujuan Manajemen dan riwayat pembayaran refund.");
- if(kind==="credit-approve"&&f.name==="noteId")return filter("credits",r=>!r.approved_doc,kind,"Finance perlu mengajukan nota kredit yang belum disetujui.");
+ if(kind==="refund-approve"&&f.name==="refundId")return filter("refunds",r=>!r.approved_doc&&(userId===undefined||r.actor_id!==userId),kind,"Tidak ada permintaan refund yang menunggu persetujuan pihak lain.");
+ if(kind==="credit-approve"&&f.name==="noteId")return filter("credits",r=>!r.approved_doc&&(userId===undefined||r.actor_id!==userId),kind,"Finance perlu mengajukan nota kredit yang belum disetujui oleh pihak lain.");
  if(kind==="reserve"&&f.name==="lotId")return filter("lots",l=>!!line&&l.item===line.item&&l.grade===line.grade&&weight(l.free)>0n,v.lineId,!line?"Pilih baris pesanan dahulu.":"QC perlu merilis lot untuk produk dan mutu pada pesanan ini.");
  if(f.name==="shipmentId"&&["delivery","dispute"].includes(kind))return filter("shipments",s=>Number(kind==="delivery"?s.pending:s.disputed)>0,kind,"Gudang perlu memeriksa sisa surat jalan atau sengketa di Pengiriman.");
  if(kind==="dispatch"&&f.name==="qty")return {...f,depends:v.reservationId,initial:String(row("reservations",v.reservationId)?.remaining??""),help:"Sisa reservasi. Sesuaikan jika hanya mengirim sebagian."};

@@ -9,7 +9,7 @@ import {
 import { Icon, PortalBrand } from "./PortalShell";
 import "./login.css";
 
-type Credentials = { demoRole: DemoRole };
+type Credentials = { demoRole: DemoRole; password: string };
 const cycles = ["MSDM", "Pengeluaran", "Produksi", "Pendapatan"] as const;
 type Cycle = (typeof cycles)[number];
 type Account = { title: string; task: string; cycles: readonly Cycle[] };
@@ -54,7 +54,7 @@ const accounts: Record<DemoRole, Account> = {
 	},
 	sales: {
 		title: "Sales",
-		task: "Pesanan, pengiriman, dan invoice",
+		task: "Kontrak, penawaran, dan pesanan penjualan",
 		cycles: ["Pendapatan"],
 	},
 	treasury: {
@@ -256,15 +256,16 @@ export function Login({
 		shared: true,
 	};
 	const [selected, setSelected] = useState<DemoRole | null>(null);
-	const submit = useRef<HTMLButtonElement>(null);
+	const [password, setPassword] = useState("");
+	const [showPassword, setShowPassword] = useState(false);
+	const passwordInput = useRef<HTMLInputElement>(null);
 	const form = useRef<HTMLFormElement>(null);
 	function choose(role: DemoRole | null, moveFocus = true) {
 		clearError();
 		setSelected(role);
 		if (!moveFocus) return;
 		requestAnimationFrame(() => {
-			const control = submit.current;
-			control?.focus({ preventScroll: true });
+			passwordInput.current?.focus({ preventScroll: true });
 			const bounds = form.current?.getBoundingClientRect();
 			if (bounds && (bounds.top < 0 || bounds.bottom > window.innerHeight))
 				form.current?.scrollIntoView({ block: "center" });
@@ -281,10 +282,10 @@ export function Login({
 						{selected ? (
 							<>
 								Akun demo <strong>{accounts[selected].title}</strong> dipilih.
-								Tekan Masuk untuk melanjutkan.
+								Masukkan kata sandi lalu tekan Masuk.
 							</>
 						) : directory ? (
-							"Pilih satu akun di bawah, lalu tekan Masuk. Gunakan data fiktif saja."
+							"Pilih satu akun di bawah, masukkan kata sandi, lalu tekan Masuk. Gunakan data fiktif saja."
 						) : (
 							"Gunakan akun Anda untuk mengakses unit kerja."
 						)}
@@ -295,9 +296,43 @@ export function Login({
 						onSubmit={(e) => {
 							e.preventDefault();
 							if (busy) return;
-							if (selected) onSubmit({ demoRole: selected });
+							if (selected && password)
+								onSubmit({ demoRole: selected, password });
 						}}
 					>
+						<div className="sign-field">
+							<label htmlFor="login-password">Kata sandi</label>
+							<div className="sign-password">
+								<input
+									ref={passwordInput}
+									id="login-password"
+									name="password"
+									type={showPassword ? "text" : "password"}
+									autoComplete="current-password"
+									placeholder="Masukkan kata sandi akun"
+									value={password}
+									disabled={busy}
+									required
+									onChange={(e) => {
+										clearError();
+										setPassword(e.target.value);
+									}}
+								/>
+								<button
+									type="button"
+									aria-label={
+										showPassword
+											? "Sembunyikan kata sandi"
+											: "Tampilkan kata sandi"
+									}
+									aria-pressed={showPassword}
+									disabled={busy}
+									onClick={() => setShowPassword((v) => !v)}
+								>
+									<Icon name={showPassword ? "eyeOff" : "eye"} />
+								</button>
+							</div>
+						</div>
 						{error && (
 							<p role="alert" className="sign-error">
 								<ErrorHelp message={error} />
@@ -305,9 +340,8 @@ export function Login({
 						)}
 
 						<button
-							ref={submit}
 							className="sign-submit"
-							disabled={busy || !selected}
+							disabled={busy || !selected || !password}
 							type="submit"
 							aria-describedby={selected ? "selected-role" : undefined}
 						>

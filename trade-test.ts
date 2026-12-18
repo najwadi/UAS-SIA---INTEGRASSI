@@ -8,6 +8,7 @@ const DB = database(),
 	origin = "https://demo.invalid";
 const cookies = new Map();
 const day = "2026-12-13";
+const password = "Andira2026!";
 async function post(role, path, payload, version?, token?) {
 	const headers = {
 		origin,
@@ -19,7 +20,7 @@ async function post(role, path, payload, version?, token?) {
 			new Request(origin + "/api/v1/auth/login", {
 				method: "POST",
 				headers,
-				body: JSON.stringify({ demoRole: role }),
+				body: JSON.stringify({ demoRole: role, password }),
 			}),
 			{ DB },
 		);
@@ -51,9 +52,13 @@ await assert.rejects(post("sales","masters/5/rates",rate),/403/);
 const {id:rateId}=await post("admin","masters/5/rates",rate);
 await assert.rejects(post("admin","masters/5/rates",{...rate,price:"16000"}),/409/);
 const contract={customerId:20,itemId:5,rateId,price:"15000",taxRate:"15",grade:"A",control:"delivery",right:"unconditional",termDays:10,depositPercent:"30"};
-for(const invalid of [{price:"1"},{taxRate:"0"},{date:"2026-12-12"},{deposit:"500"},{depositPercent:"-1"}]){
+for(const invalid of [{price:"1"},{taxRate:"101"},{taxRate:"-1"},{date:"2026-11-30"},{deposit:"500"},{depositPercent:"-1"}]){
  await assert.rejects(doc("sales","sales/contracts","BAD",{...contract,...invalid}),/422|409/);
 }
+const ppn11=await doc("sales","sales/contracts","PPN11",{...contract,taxRate:"11",date:"2026-12-12"});
+assert.equal(pick("SELECT tax_bps FROM sales_contracts WHERE id="+Number(ppn11.id)).tax_bps,1100);
+const ppn0=await doc("sales","sales/contracts","PPN0",{...contract,taxRate:"0",date:"2026-12-12"});
+assert.equal(pick("SELECT tax_bps FROM sales_contracts WHERE id="+Number(ppn0.id)).tax_bps,0);
 const sale=await doc("sales","sales/contracts","KON",contract);
 const {id:orderId}=await doc("sales","sales/orders","SO",{lines:[{contractId:sale.id,qty:"10"}]});
 await doc("manajer","sales/approve","APP",{orderId});
@@ -102,8 +107,8 @@ await assert.rejects(weigh({unripe:"2990"}),/422/);
 await weigh({});
 assert.equal(pick("SELECT net_qty-deduction accepted FROM purchase_inspections WHERE ticket='WEIGH-CROSS'").accepted,2965);
 const centerId=pick("SELECT id FROM master_records WHERE unit_code='PKS' AND code='OPS'").id;
-const batch=fields=>doc("produksi","production/batches","OLAH",{centerId,shift:"Pagi",minutes:480,downtime:30,...fields});
-for(const b of [{},{downtime:480},{downtime:-1}])await assert.rejects(batch(b),/422/);
+const batch=fields=>doc("produksi","production/batches","OLAH",{centerId,shift:"Shift 1",minutes:480,downtime:30,...fields});
+for(const b of [{},{downtime:480},{downtime:-1},{shift:"Pagi",stopReason:"Perawatan terjadwal"}])await assert.rejects(batch(b),/422/);
 const created=await batch({stopReason:"Perawatan terjadwal"});
 assert.equal(pick("SELECT shift_minutes-downtime minutes FROM production_batches WHERE id="+Number(created.id)).minutes,450);
 console.log("Rates, tax, deposit boundary, delivery, invoice, full settlement, replay, weight and effective shift OK");

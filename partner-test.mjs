@@ -7,10 +7,12 @@ assert.equal((await call("auth/login","OPTIONS")).headers.get("access-control-al
 assert.equal((await call("sales","GET","",undefined,partner+".invalid")).status,403)
 const roles=(await (await call("auth/demo-accounts","GET")).json()).roles
 assert.equal(roles.length,15)
-assert.equal((await call("auth/login","POST","",{demoRole:"owner"})).status,403)
+const password="Andira2026!"
+assert.equal((await call("auth/login","POST","",{demoRole:"owner",password})).status,403)
+assert.equal((await call("auth/login","POST","",{demoRole:"admin"})).status,401)
 const checks={hrd:["hr","support","payroll"],hrga:["support"],mandor:["support"],hse:["support"],finance:["finance","payroll"],manajer:["sales"],pengadaan:["purchase"],gudang:["inventory/balances"],produksi:["production"],qc:["production"],sales:["sales"],treasury:["sales"],akuntansi:["accounting/journals","accounting/trial-balance"],auditor:["sales"],admin:["masters","positions"]}
 for(const demoRole of roles){
-const {session}=await (await call("auth/login","POST","",{demoRole})).json()
+const {session}=await (await call("auth/login","POST","",{demoRole,password})).json()
 assert(session)
 for(const path of ["auth/me",...checks[demoRole]]){
 const response=await call(path,"GET",session)

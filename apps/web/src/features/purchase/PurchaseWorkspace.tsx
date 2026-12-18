@@ -1,5 +1,5 @@
 import {unitLabel,purchaseTotal,unitText,stages,remainder,remainingHelp,lineValue} from "./assistance";
- import {units,fixed,lesser} from "../../app/fixed";
+ import { units, fixed, lesser, parseUnits } from "../../app/fixed";
 import { AmountHint,Automatic,NoteSelect,documentNumber } from "../../app/AssistedFields";
 import { ReviewFields } from "../../app/RecordTools";
 import { ErrorHelp } from "../../app/ErrorHelp";
@@ -312,7 +312,10 @@ function Editor({
  const count=amounts[i+":qty"]??initialQty,tax=amounts[i+":tax"]??initialTax;
  const total=purchaseTotal(count,price,tax);
  const limit=!old&&(kind==="PO"||kind==="QUOTE"||kind==="INV")?initialQty:"";
- const problem=product&&!source?"Harga belum tersedia. Minta Admin membuka Master data → Harga jual dan pembelian → Acuan harga beli, pilih "+product.name+" lalu simpan harga. Muat ulang setelah harga tersedia.":limit&&units(count,3)>units(limit,3)?"Jumlah melebihi "+(kind==="INV"?"yang belum ditagih":kind==="PO"?"yang masih dapat dipesan":"permintaan awal")+" ("+unitText(limit,unit)+"). Kelebihan "+unitText(fixed(units(count,3)-units(limit,3),3),unit)+". Kurangi jumlah atau periksa dokumen sumber.":count&&units(count,3)<=0n?"Kuantitas harus lebih dari nol dengan maksimal tiga angka desimal.":"";
+ const parsedQty=count?parseUnits(count,3):null;
+ const parsedPrice=price?parseUnits(price,2):null;
+ const parsedTax=kind==="INV"&&tax?parseUnits(tax,2):0n;
+ const problem=product&&!source?"Harga belum tersedia. Minta Admin membuka Master data → Harga jual dan pembelian → Acuan harga beli, pilih "+product.name+" lalu simpan harga. Muat ulang setelah harga tersedia.":count&&(parsedQty===null||parsedQty<=0n)?"Kuantitas harus lebih dari nol dengan maksimal tiga angka desimal.":price&&(parsedPrice===null||parsedPrice<=0n)?"Harga satuan harus angka positif dengan maksimal dua angka desimal.":kind==="INV"&&tax&&(parsedTax===null||parsedTax<0n)?"Pajak harus angka 0 atau positif dengan maksimal dua angka desimal.":limit&&parsedQty!==null&&parsedQty>units(limit,3)?"Jumlah melebihi "+(kind==="INV"?"yang belum ditagih":kind==="PO"?"yang masih dapat dipesan":"permintaan awal")+" ("+unitText(limit,unit)+"). Kelebihan "+unitText(fixed(parsedQty-units(limit,3),3),unit)+". Kurangi jumlah atau periksa dokumen sumber.":"";
  return {i,old,suffix,line,product,item,receipt,unit,origin,source,manual,price,count,tax,total,initialTax,initialQty,problem};
  });
  const grandTotal=entryRows.reduce((sum,row)=>sum+row.total,0n);

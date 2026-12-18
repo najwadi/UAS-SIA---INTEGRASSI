@@ -42,17 +42,17 @@ export async function customer(c: Ctx) {
 }
 export async function contract(c:Ctx) {
  const {b}=c;
- if(c.day!==jakartaToday())fail(422,"Tanggal kontrak harus hari ini ("+jakartaToday().split("-").reverse().join("/")+" WIB). Muat ulang formulir kontrak sebelum menyimpan.");
  const active=await currentRate(c.db,c.a.unit,id(b.itemId),"sell");
  if(!active)fail(409,"Harga jual belum ditetapkan. Admin → Master data → Harga jual dan pembelian. Simpan harga produk per kg lalu Sales memuat ulang Pesanan.");
  if((b.price!=null&&cents(b.price)!==cents(active.price))||(b.rateId!=null&&Number(b.rateId)!==active.id))fail(409,"Harga jual tidak sesuai dengan harga Admin. Sales perlu memuat ulang Pesanan dan memeriksa kembali harga per kg.");
- if(b.taxRate!=null&&cents(b.taxRate,true)!==BigInt(CONTRACT_TAX*100))fail(422,"Pajak kontrak baru otomatis 15%. Muat ulang formulir Sales.");
+ const taxRate = b.taxRate == null || b.taxRate === "" ? String(CONTRACT_TAX) : String(b.taxRate);
+ if(cents(taxRate,true)>10000n)fail(422,"Tarif pajak kontrak harus antara 0% sampai 100%.");
  if(b.depositPercent!=null) {
  const percent=whole(b.depositPercent,100);
  if(String(percent)!==String(b.depositPercent)||percent<=0||cents(b.deposit??"0",true)>0n)fail(422,"Gunakan satu aturan uang muka. Pilih persentase 1–100% atau nominal tetap.");
  }
  if(b.depositPercent==null&&b.deposit==null)fail(422,"Pilih ketentuan uang muka. Untuk tanpa uang muka, pilih pembayaran tempo yang perlu disetujui Manajemen.");
- await storeContract({...c,b:{...b,price:active.price,taxRate:String(CONTRACT_TAX),version:b.version??1,agreement:b.agreement||b.reference,deposit:b.deposit??"0",deliveryPlace:String(b.deliveryPlace??"").trim()||"Belum ditentukan"}});
+ await storeContract({...c,b:{...b,price:active.price,taxRate,version:b.version??1,agreement:b.agreement||b.reference,deposit:b.deposit??"0",deliveryPlace:String(b.deliveryPlace??"").trim()||"Belum ditentukan"}});
 }
 // Also used by the isolated December 2026 fixture importer to retain original historical figures.
 export async function storeContract(c: Ctx) {

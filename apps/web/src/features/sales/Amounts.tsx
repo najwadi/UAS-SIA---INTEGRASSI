@@ -1,6 +1,6 @@
-import {fixed,units} from "../../app/fixed";
-import {money,decimal,type CellRow} from "../../app/workspace-api";
-import {requiredDeposit,salesValue,jakartaToday} from "../../../../../shared/trade";
+import { fixed, units, parseUnits } from "../../app/fixed";
+import { money, decimal, type CellRow } from "../../app/workspace-api";
+import { requiredDeposit, salesValue, CONTRACT_TAX } from "../../../../../shared/trade";
 import {sourceFor,applicable,openWeight} from "./assistance";
 import {percentages} from "./Contract";
 type Values=Record<string,string>;
@@ -40,7 +40,11 @@ function preview(kind:string,v:Values,d:Data){
  const add=(k:CellRow|undefined,q:string)=>{
  if(k?.price&&units(q,3)>0n)lines.push(lineValues(k,units(q,3)));
  };
- if(kind==="contracts")add({price:v.price,tax_bps:1500,deposit_percent:percentages.includes(v.depositMode)?v.depositMode:null,deposit:v.deposit||0},v.estimate);
+ if(kind==="contracts"){
+ const rate=parseUnits(v.taxRate,2);
+ const taxBps=rate!==null&&rate>=0n&&rate<=10000n?Number(rate):CONTRACT_TAX*100;
+ add({price:v.price,tax_bps:taxBps,deposit_percent:percentages.includes(v.depositMode)?v.depositMode:null,deposit:v.deposit||0},v.estimate);
+ }
  if(kind==="quotes")add(d.contracts.find(k=>String(k.id)===v.contractId),v.qty);
  if(kind==="orders"||kind==="invoices"){
  for(let i=0;"source"+i in v;i++){
@@ -70,6 +74,14 @@ export function shortage(kind:string,v:Values,d:Data,masters:{id:number;code:str
  });
 }
 export function saleWarning(kind:string,v:Values,d:Data){
+ if(["allocate","classify","refund-requests","receipts"].includes(kind)&&v.amount){
+  const amt=parseUnits(v.amount,2);
+  if(amt===null||amt<=0n)return "Nominal harus berupa angka positif maksimal 2 desimal.";
+ }
+ if(["reserve","dispatch","delivery","returns","return-qc","quotes"].includes(kind)&&v.qty){
+  const q=parseUnits(v.qty,3);
+  if(q===null||q<=0n)return "Jumlah (kg) harus berupa angka positif maksimal 3 desimal.";
+ }
  if(kind==="allocate"){
  const f=d.funds.find(x=>String(x.id)===v.fundId),i=d.invoices.find(x=>String(x.id)===v.invoiceId);
  if(f&&i&&units(v.amount)>applicable(d,f,i))return "Alokasi melebihi batas "+rp(applicable(d,f,i))+" sebesar "+rp(units(v.amount)-applicable(d,f,i))+". Finance perlu mencocokkan sisa dana dan piutang.";
@@ -79,18 +91,35 @@ export function saleWarning(kind:string,v:Values,d:Data){
  if(lot&&units(v.qty,3)>units(lot.free,3))return "Lot kurang "+kgText(units(v.qty,3)-units(lot.free,3))+". Gudang dapat mencadangkan "+kgText(units(lot.free,3))+" lalu memilih lot lain untuk sisanya.";
  if(line&&units(v.qty,3)>openWeight(d,line))return "Melebihi sisa pesanan "+kgText(openWeight(d,line))+". Gudang perlu memeriksa cadangan sebelumnya.";
  }
+ if(kind==="orders"||kind==="invoices"){
+ for(let i=0;"source"+i in v;i++){
+  if(!v["source"+i]||!v["qty"+i])continue;
+  const q=parseUnits(v["qty"+i],3);
+  if(q===null||q<=0n)return `Kuantitas baris ${i+1} harus berupa angka positif maksimal 3 desimal.`;
+ }
+ }
  if(kind==="invoices"){
  const totals=new Map<string,bigint>();
  for(let i=0;"source"+i in v;i++){
  const id=v["source"+i];if(!id)continue;
  const q=(totals.get(id)??0n)+units(v["qty"+i],3);totals.set(id,q);
  const limit=sourceFor(d,id).remaining;
- if(q>limit)return "Tagihan melebihi sisa "+kgText(limit)+" sebesar "+kgText(q-limit)+". Sales perlu mencocokkan kembali sumber tagihan dan jumlah per baris.";
+ if(q>limit)return "Tagihan melebihi sisa "+kgText(limit)+" sebesar "+kgText(q-limit)+". Finance perlu mencocokkan kembali sumber tagihan dan jumlah per baris.";
  }
  }
- if(v.date&&v.date!==jakartaToday())return "Tanggal transaksi harus hari ini, "+jakartaToday().split("-").reverse().join("/")+" WIB. Muat ulang halaman jika sudah berganti hari.";
+ if(kind==="contracts"&&v.taxRate){
+  const rate=parseUnits(v.taxRate,2);
+  if(rate===null||rate<0n||rate>10000n)return "Tarif pajak kontrak harus berupa angka 0 hingga 100% dengan maksimal 2 desimal.";
+ }
+ if(kind==="contracts"&&v.estimate){
+  const est=parseUnits(v.estimate,3);
+  if(est===null||est<0n)return "Estimasi jumlah harus berupa angka 0 atau positif maksimal 3 desimal.";
+ }
  if(kind==="contracts"&&v.itemId&&!v.price)return "Harga jual belum tersedia. Minta Admin membuka Master data → Harga jual dan pembelian lalu simpan harga per kg produk ini. Muat ulang Pesanan.";
- if(kind==="contracts"&&v.depositMode==="fixed"&&v.deposit&&units(v.deposit)<=0n)return "Masukkan uang muka yang lebih besar dari nol, atau pilih Tanpa uang muka.";
+ if(kind==="contracts"&&v.depositMode==="fixed"&&v.deposit){
+  const dep=parseUnits(v.deposit,2);
+  if(dep===null||dep<=0n)return "Masukkan uang muka positif maksimal 2 desimal, atau pilih Tanpa uang muka.";
+ }
  if(kind==="contracts"&&v.termDays&&Number(v.termDays)>3650)return "Termin maksimal 3.650 hari. Periksa kembali jangka waktu yang disepakati.";
  if(kind==="quotes"&&v.validUntil&&v.validUntil<v.date)return "Berlaku sampai ("+v.validUntil.split("-").reverse().join("/")+") mendahului tanggal penawaran. Pilih "+v.date.split("-").reverse().join("/")+" atau sesudahnya.";
  if(["orders","quotes"].includes(kind)&&preview(kind,v,d).some(x=>x.deposit>x.total))return "Uang muka tetap lebih besar dari nilai barang termasuk pajak. Periksa jumlah kg atau gunakan versi kontrak yang sesuai.";

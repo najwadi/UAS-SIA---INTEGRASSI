@@ -68,6 +68,7 @@ const codes:Record<string,string>={customers:"PLG",contracts:"KON",quotes:"TWR",
 const number = (name: string, label: string, initial?: string): Field => ({
 	...field(name, label, "number"),
 	initial,
+	min: 0,
 });
 const optional = (f: Field): Field => ({ ...f, optional: true });
 export function Sales({ user, masters }: { user: User; masters: Master[] }) {
@@ -283,12 +284,12 @@ export function Sales({ user, masters }: { user: User; masters: Master[] }) {
 				title={title}
  intro={kind==="contracts"?"Pilih pelanggan dan produk. Harga mengikuti Admin. Cek syarat pembayaran sebelum melanjutkan.":nextStep[kind]?"Tahap berikutnya · "+nextStep[kind]:undefined}
  groups={kind==="contracts"?{reference:"Dokumen dan pelanggan",itemId:"Produk dan harga",control:"Penyerahan dan pembayaran",estimate:"Pratinjau nilai"}:undefined}
- derive={(v,base,draft)=>kind==="contracts"?contractFields(v,base,d,masters,draft):saleFields(kind,v,base,d)}
+ derive={(v,base,draft)=>kind==="contracts"?contractFields(v,base,d,masters,draft):saleFields(kind,v,base,d,user.id)}
  summary={v=><Amounts v={v} d={d} kind={kind} masters={masters}/>}
  validate={v=>saleWarning(kind,v,d)}
 fields={[
 					{ ...field("reference", "Nomor referensi"), auto: codes[kind]??"JUAL" },
-					{...onDate("date", "Tanggal transaksi"),derived:true,help:"Hari ini · waktu Jakarta (WIB)"},
+					{...onDate("date", "Tanggal transaksi"),help:"Tanggal transaksi dalam periode akuntansi terbuka"},
 					...fields,
 				]}
 				save={async (v) => {
@@ -599,7 +600,7 @@ fields={[
 												.filter((l) => l.order_id === o.id)
 												.map((l) => l.item + " " + l.qty + " kg")
 												.join(", "),
-										(o) => !o.approved_by,
+										(o) => !o.approved_by && o.actor_id !== user.id,
 									),
 									initial: sourceId ?? undefined,
 								},

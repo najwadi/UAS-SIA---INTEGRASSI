@@ -57,6 +57,13 @@ export async function calculatePayroll(
 	if (!["draft", "returned"].includes(r.state) || r.created_by !== a.id)
 		fail(409, "Payroll belum dapat dihitung ulang.");
 	const employee = id(b.employeeId);
+	const [emp] = await db.query(
+		"SELECT id,user_id FROM employees WHERE id=? AND unit_code=?",
+		[employee, a.unit],
+	);
+	if (!emp) fail(404, "Karyawan tidak ditemukan.");
+	if (emp.user_id != null && Number(emp.user_id) === a.id)
+		fail(403, "Petugas tidak dapat menghitung atau mengubah slip gaji dirinya sendiri.");
 	const placements = await db.query(
 		`SELECT p.id,p.monthly_salary FROM employee_placements p JOIN employees e ON e.id=p.employee_id
   WHERE p.employee_id=? AND e.unit_code=? AND p.starts<=LAST_DAY(CONCAT(?,'-01'))
@@ -201,7 +208,7 @@ export async function calculatePayroll(
 		],
 	);
 	await db.query(
-		"UPDATE payroll_runs SET state='draft',version=version+1 WHERE id=?",
+		"UPDATE payroll_runs SET state='draft',verified_by=NULL,version=version+1 WHERE id=?",
 		[run],
 	);
 	await audit(
@@ -339,7 +346,7 @@ export function payrollRoutes(app: App, pool: Pool) {
 					),
 				};
 			const runs = await db.query(
-				"SELECT r.id,r.month_key,r.kind,r.state,r.version,r.created_by,DATE_FORMAT(r.posting_date,'%Y-%m-%d') posting_date,j.id journal_id FROM payroll_runs r LEFT JOIN posting_events e ON e.payroll_id=r.id LEFT JOIN journal_entries j ON j.event_id=e.id WHERE r.unit_code=? ORDER BY r.id DESC",
+				"SELECT r.id,r.month_key,r.kind,r.state,r.version,r.created_by,r.verified_by,DATE_FORMAT(r.posting_date,'%Y-%m-%d') posting_date,j.id journal_id FROM payroll_runs r LEFT JOIN posting_events e ON e.payroll_id=r.id LEFT JOIN journal_entries j ON j.event_id=e.id WHERE r.unit_code=? ORDER BY r.id DESC",
 				[a.unit],
 			);
 			const rules = await db.query(
@@ -483,6 +490,14 @@ return { run: r, lines, allocations, history, revisions, corrections,components 
 					if (r.version !== expected) fail(412, "Versi payroll berubah.");
 					if (a.id === r.created_by)
 						fail(403, "Penyusun tidak dapat mengesahkan payroll sendiri.");
+					if (action === "approve" && r.verified_by != null && Number(r.verified_by) === a.id)
+						fail(403, "Penyetuju payroll harus berbeda dari verifikator.");
+					const [selfSlip] = await db.query(
+						"SELECT l.id FROM payroll_lines l JOIN employees e ON e.id=l.employee_id WHERE l.run_id=? AND e.user_id=? LIMIT 1",
+						[r.id, a.id],
+					);
+					if (selfSlip)
+						fail(403, "Petugas tidak dapat memverifikasi atau menyetujui payroll yang memuat slip dirinya sendiri.");
 					const next =
 						action === "verify"
 							? "verified"
@@ -511,10 +526,21 @@ return { run: r, lines, allocations, history, revisions, corrections,components 
 								"Masih ada karyawan dengan presensi yang belum dihitung.",
 							);
 					}
-					await db.query(
-						"UPDATE payroll_runs SET state=?,version=version+1 WHERE id=?",
-						[next, r.id],
-					);
+					if (action === "verify")
+						await db.query(
+							"UPDATE payroll_runs SET state=?,verified_by=?,version=version+1 WHERE id=?",
+							[next, a.id, r.id],
+						);
+					else if (action === "return")
+						await db.query(
+							"UPDATE payroll_runs SET state=?,verified_by=NULL,version=version+1 WHERE id=?",
+							[next, r.id],
+						);
+					else
+						await db.query(
+							"UPDATE payroll_runs SET state=?,version=version+1 WHERE id=?",
+							[next, r.id],
+						);
 					await audit(
 						db,
 						a,

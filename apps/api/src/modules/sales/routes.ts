@@ -99,7 +99,7 @@ export function salesRoutes(app: FastifyInstance, pool: Pool, createContract:Han
 						? "s.id,s.name,s.credit_limit"
 						: "s.*";
 				result[key] = await db.query(
-					`SELECT ${columns},d.reference FROM ${table} s JOIN sales_documents d ON d.id=s.id WHERE d.unit_code=? ORDER BY s.id DESC`,
+					`SELECT ${columns},d.reference,d.actor_id FROM ${table} s JOIN sales_documents d ON d.id=s.id WHERE d.unit_code=? ORDER BY s.id DESC`,
 					[a.unit],
 				);
 			}

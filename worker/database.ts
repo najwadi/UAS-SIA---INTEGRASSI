@@ -1,5 +1,9 @@
 import metadata from "./metadata.json";
 import fixture from "./fixture.json";
+import {
+	DEFAULT_DEMO_PASSWORD,
+	hashPassword,
+} from "../apps/api/src/auth/password.ts";
 
 // Only trusted SQL templates from the portal pass through the dialect adapter.
 // Values remain separate parameters, including the expandable IN lists.
@@ -44,7 +48,23 @@ function statement(db, sql, args = []) {
 export async function initialise(db) {
 	const exists = () =>
 		db.prepare("SELECT revision FROM demo_state WHERE id=1").first();
-	if (await exists()) return;
+	if (await exists()) {
+		const missing = await db
+			.prepare("SELECT id FROM users WHERE password_hash IS NULL")
+			.all();
+		if (missing.results.length) {
+			await db.batch(
+				missing.results.map((u) =>
+					statement(
+						db,
+						"UPDATE users SET password_hash=? WHERE id=? AND password_hash IS NULL",
+						[hashPassword(DEFAULT_DEMO_PASSWORD), u.id],
+					),
+				),
+			);
+		}
+		return;
+	}
 	const steps = [
 		db.prepare("INSERT INTO demo_state (id,revision) VALUES(1,0)"),
 	];
@@ -64,6 +84,14 @@ export async function initialise(db) {
 					" FROM json_each(?)",
 				[JSON.stringify(rows)],
 			),
+		);
+	}
+	for (const u of fixture.users) {
+		steps.push(
+			statement(db, "UPDATE users SET password_hash=? WHERE id=?", [
+				hashPassword(DEFAULT_DEMO_PASSWORD),
+				u[0],
+			]),
 		);
 	}
 	steps.push(db.prepare(`INSERT INTO item_rates(unit_code,item_id,purpose,price)

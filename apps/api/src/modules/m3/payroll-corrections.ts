@@ -44,12 +44,14 @@ async function submit(db: DB, a: Actor, run: number, b: Input) {
 	const amount = cents(b.amount, true),
 		tax = cents(b.withholding, true);
 	const [source] = await db.query(
-		`SELECT r.id,DATE_FORMAT(r.posting_date,'%Y-%m-%d') day,l.gross,l.withholding,al.amount
- FROM payroll_runs r JOIN payroll_lines l ON l.run_id=r.id JOIN payroll_allocations al ON al.line_id=l.id
+		`SELECT r.id,DATE_FORMAT(r.posting_date,'%Y-%m-%d') day,l.gross,l.withholding,al.amount,e.user_id
+ FROM payroll_runs r JOIN payroll_lines l ON l.run_id=r.id JOIN employees e ON e.id=l.employee_id JOIN payroll_allocations al ON al.line_id=l.id
  WHERE r.unit_code=? AND r.id=? AND l.id=? AND al.sequence=? AND r.state='posted' FOR UPDATE`,
 		[a.unit, run, line, seq],
 	);
 	if (!source) fail(404, "Alokasi pada payroll terposting tidak ditemukan.");
+	if (source.user_id != null && Number(source.user_id) === a.id)
+		fail(403, "Petugas tidak dapat mengajukan koreksi gaji untuk dirinya sendiri.");
 	const [old] = await db.query(
 		"SELECT *,DATE_FORMAT(posting_date,'%Y-%m-%d') day FROM payroll_corrections WHERE run_id=? AND reference=?",
 		[run, ref],
@@ -243,14 +245,17 @@ export function correctionRoutes(app: App, pool: Pool) {
 					const note = action === "reject" ? str(body(req).note, 150) : "";
 					if (action !== "reject") checkEmptyCommand(req.body);
 					const [c] = await db.query(
-						`SELECT c.*,DATE_FORMAT(c.posting_date,'%Y-%m-%d') day,e.id base_event,al.category,al.batch_id
+						`SELECT c.*,DATE_FORMAT(c.posting_date,'%Y-%m-%d') day,e.id base_event,al.category,al.batch_id,emp.user_id
    FROM payroll_runs r JOIN payroll_corrections c ON c.run_id=r.id JOIN posting_events e ON e.payroll_id=r.id
+   JOIN payroll_lines pl ON pl.id=c.line_id JOIN employees emp ON emp.id=pl.employee_id
    JOIN payroll_allocations al ON al.line_id=c.line_id AND al.sequence=c.sequence
    WHERE r.unit_code=? AND c.id=? FOR UPDATE`,
 						[a.unit, key(req)],
 					);
 					if (!c) fail(404, "Koreksi payroll tidak ditemukan.");
 					if (action === "post") return post(db, a, c);
+					if (c.user_id != null && Number(c.user_id) === a.id)
+						fail(403, "Petugas tidak dapat memverifikasi atau menyetujui koreksi gaji dirinya sendiri.");
 					if (
 						c.created_by === a.id ||
 						(action === "approve" && c.verified_by === a.id)

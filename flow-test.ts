@@ -27,7 +27,7 @@ async function post(role, path, payload, version?, token?) {
 			new Request(origin + "/api/v1/auth/login", {
 				method: "POST",
 				headers,
-				body: JSON.stringify({ demoRole: role }),
+				body: JSON.stringify({ demoRole: role, password: "Andira2026!" }),
 			}),
 			{ DB },
 		);
@@ -340,7 +340,7 @@ async function seed() {
 		(await doc("produksi", "production/batches", "OLAH", {
 			centerId: m.OPS,
 			minutes: 120,
-			shift: "Pagi",
+			shift: "Shift 1",
 		}));
 	if (!extra) {
 		const tech = await one(
@@ -389,7 +389,7 @@ async function seed() {
 	const change = {
 		batchId: batch.id,
 		version: 1,
-		shift: "Siang",
+		shift: "Shift 2",
 		minutes: 120,
 		downtime: 0,
 	};
@@ -715,5 +715,129 @@ assert.equal(
 	3,
 );
 console.log("Contract revision OK");
+
+// Anti self-payroll & SoD verifier vs approver checks
+const userIdOf = (role: string) =>
+	DB.db
+		.prepare(
+			"SELECT user_id FROM user_roles WHERE role_code=? AND unit_code='PKS' LIMIT 1",
+		)
+		.get(role).user_id;
+const hrdId = userIdOf("hrd"),
+	financeId = userIdOf("finance"),
+	manajerId = userIdOf("manajer");
+const testEmp = await one(
+	"SELECT e.id, p.center_id FROM employees e JOIN employee_placements p ON p.employee_id=e.id WHERE e.unit_code='PKS' AND p.starts<='2026-12-15' AND (p.ends IS NULL OR p.ends>='2026-12-15') ORDER BY e.id LIMIT 1",
+);
+const thrRun = await post("hrd", "payroll/runs", {
+	kind: "thr",
+	postingDate: "2026-12-15",
+});
+DB.db
+	.prepare("UPDATE employees SET user_id=? WHERE id=?")
+	.run(hrdId, testEmp.id);
+await assert.rejects(
+	post(
+		"hrd",
+		`payroll/runs/${thrRun.id}/calculate`,
+		{
+			employeeId: testEmp.id,
+			thrAmount: "1000000",
+			allowance: "0",
+			withholding: "0",
+			note: "Uji anti self-payroll",
+			allocations: [
+				{
+					category: "admin",
+					centerId: testEmp.center_id,
+					amount: "1000000",
+				},
+			],
+		},
+		1,
+	),
+	/403/,
+);
+DB.db.prepare("UPDATE employees SET user_id=NULL WHERE id=?").run(testEmp.id);
+await post(
+	"hrd",
+	`payroll/runs/${thrRun.id}/calculate`,
+	{
+		employeeId: testEmp.id,
+		thrAmount: "1000000",
+		allowance: "0",
+		withholding: "0",
+		note: "Uji hitung payroll",
+		allocations: [
+			{
+				category: "admin",
+				centerId: testEmp.center_id,
+				amount: "1000000",
+			},
+		],
+	},
+	1,
+);
+DB.db
+	.prepare("UPDATE employees SET user_id=? WHERE id=?")
+	.run(financeId, testEmp.id);
+await assert.rejects(
+	post(
+		"finance",
+		`payroll/runs/${thrRun.id}/verify`,
+		{ note: "Uji self-verify" },
+		2,
+	),
+	/403/,
+);
+DB.db.prepare("UPDATE employees SET user_id=NULL WHERE id=?").run(testEmp.id);
+await post(
+	"finance",
+	`payroll/runs/${thrRun.id}/verify`,
+	{ note: "Verifikasi payroll uji" },
+	2,
+);
+assert.equal(
+	DB.db
+		.prepare("SELECT verified_by FROM payroll_runs WHERE id=?")
+		.get(thrRun.id).verified_by,
+	financeId,
+);
+DB.db
+	.prepare("UPDATE payroll_runs SET verified_by=? WHERE id=?")
+	.run(manajerId, thrRun.id);
+await assert.rejects(
+	post(
+		"manajer",
+		`payroll/runs/${thrRun.id}/approve`,
+		{ note: "Uji verifier sama dengan approver" },
+		3,
+	),
+	/403/,
+);
+DB.db
+	.prepare("UPDATE payroll_runs SET verified_by=? WHERE id=?")
+	.run(financeId, thrRun.id);
+DB.db
+	.prepare("UPDATE employees SET user_id=? WHERE id=?")
+	.run(manajerId, testEmp.id);
+await assert.rejects(
+	post(
+		"manajer",
+		`payroll/runs/${thrRun.id}/approve`,
+		{ note: "Uji self-approve payroll" },
+		3,
+	),
+	/403/,
+);
+DB.db.prepare("UPDATE employees SET user_id=NULL WHERE id=?").run(testEmp.id);
+await post(
+	"manajer",
+	`payroll/runs/${thrRun.id}/approve`,
+	{ note: "Persetujuan payroll uji" },
+	3,
+);
+assert.equal(DB.db.prepare("pragma foreign_key_check").all().length, 0);
+console.log("Anti self-payroll & SoD verifier vs approver OK");
 
 console.log("Replays",retries)

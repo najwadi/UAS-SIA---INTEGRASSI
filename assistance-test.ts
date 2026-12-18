@@ -17,7 +17,7 @@ async function post(role, path, payload, version?, token?) {
 			new Request(origin + "/api/v1/auth/login", {
 				method: "POST",
 				headers,
-				body: JSON.stringify({ demoRole: role }),
+				body: JSON.stringify({ demoRole: role, password: "Andira2026!" }),
 			}),
 			{ DB },
 		);
