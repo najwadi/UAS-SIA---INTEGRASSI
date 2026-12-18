@@ -7,6 +7,7 @@ const mime = {
 	woff2: "font/woff2",
 	css: "text/css; charset=utf-8",
 	jpg: "image/jpeg",
+	png: "image/png",
 	js: "text/javascript; charset=utf-8",
 };
 const security = {

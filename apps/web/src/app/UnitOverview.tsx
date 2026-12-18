@@ -1,4 +1,5 @@
 import { Reference } from "./References";
+import { DonutChart, HorizontalBarChart, TrendBarChart } from "./Charts";
 import { focusSection } from "./destinations";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -138,7 +139,7 @@ export function Flow({ steps, label }: { steps: Route[]; label: string }) {
 }
 function Card({ panel }: { panel: Panel }) {
 	const [expanded, expand] = useState(false);
-	const { title, link, lines, empty, breakdown, limit = 5 } = panel;
+	const { title, link, lines, empty, breakdown, chart, limit = 5 } = panel;
 	const over = lines.length - limit;
 	const uniqueTitle = link?.[0] === "Lihat semua";
 	return (
@@ -158,24 +159,41 @@ function Card({ panel }: { panel: Panel }) {
 					</a>
 				)}
 			</div>
-			{breakdown && (
-				<div className="dash-breakdown">
-					<p>{breakdown.label}</p>
-					<div className="dash-bars" aria-hidden="true">
-						{breakdown.segments.map((s) => (
-							<i key={s.label} style={{ flexGrow: Math.max(0, s.size) }} />
-						))}
-					</div>
-					{breakdown.segments.map((s) => (
-						<div key={s.label} className="dash-part">
-							<i aria-hidden="true" />
-							{s.label}
-							<strong>{s.value}</strong>
-						</div>
-					))}
+			{chart && (
+				<div className="dash-chart-box">
+					{chart.variant === "donut" ? (
+						<DonutChart
+							subtitle={chart.subtitle}
+							centerLabel={chart.centerLabel}
+							centerValue={chart.centerValue}
+							segments={chart.segments}
+						/>
+					) : chart.variant === "trend" ? (
+						<TrendBarChart
+							subtitle={chart.subtitle}
+							items={chart.segments}
+							max={chart.max}
+						/>
+					) : (
+						<HorizontalBarChart
+							subtitle={chart.subtitle}
+							items={chart.segments}
+							max={chart.max}
+							showPercent={chart.showPercent ?? true}
+						/>
+					)}
 				</div>
 			)}
-			{!breakdown && !lines.length && (
+			{!chart && breakdown && (
+				<div className="dash-chart-box">
+					<HorizontalBarChart
+						subtitle={breakdown.label}
+						items={breakdown.segments}
+						showPercent
+					/>
+				</div>
+			)}
+			{!chart && !breakdown && !lines.length && (
 				<p className="dash-empty">
 					{empty ?? "Belum ada catatan di unit ini."}
 				</p>

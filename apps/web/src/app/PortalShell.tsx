@@ -1,12 +1,14 @@
 import { CodeSwitch } from "./References";
 declare const __ANDIRA_API_ORIGIN__: string;
 import { useEffect, useRef, useState } from "react";
-import { menuFor, urlOf } from "./role-pages";
+import { accessMode, menuFor, pageFor, urlOf } from "./role-pages";
 import type { User } from "./workspace-api";
+import logoLeaf from "../assets/logo-andira-daun.png";
 
 const paths: Record<string, string> = {
 	login: "M14 4h6v16h-6M3 12h12M10 7l5 5-5 5",
 	eye: "M2 12s3.4-7 10-7 10 7 10 7-3.4 7-10 7S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+	pencil: "M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z",
 	eyeOff:
 		"M3 3l18 18M9.3 5.4A12 12 0 0 1 12 5c6.6 0 10 7 10 7a20 20 0 0 1-3.4 4.3M6.2 6.2A19 19 0 0 0 2 12s3.4 7 10 7a10 10 0 0 0 5.8-1.8M10 10a3 3 0 0 0 4 4",
 	route:
@@ -85,19 +87,13 @@ export function PortalBrand({
 					: "Andira Agro, beranda"
 			}
 		>
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 40 40"
-				width="42"
-				height="42"
-				fill="none"
-			>
-				<path
-					fill="currentColor"
-					d="M1 34 17 5h7L8 34zm11 0 14-25 4 7-10 18z"
-				/>
-				<path fill="#55A37D" d="m25 34 7-14 7 14z" />
-			</svg>
+			<img
+				className="brand-mark"
+				src={logoLeaf}
+				alt=""
+				width="44"
+				height="26"
+			/>
 			<span>
 				{children ?? (
 					<>
@@ -113,10 +109,12 @@ export function Sidebar({
 	items,
 	active,
 	role,
+	permissions = [],
 }: {
 	items: Record<string, string>;
 	active: string;
 	role: string;
+	permissions?: string[];
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const allGroups = menuFor(role, items);
@@ -175,30 +173,50 @@ export function Sidebar({
 						items[entry.view],
 				);
 				if (!visible.length) return null;
-				const links = visible.map((entry) => (
-					<a
-						key={urlOf(entry)}
-						title={entry.label}
-						aria-label={entry.label}
-						href={urlOf(entry)}
-						onClick={(e) => {
-							// Hash changes inside the same workspace do not unmount the mobile drawer.
-							if (!expanded || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
-								return;
-							const link = e.currentTarget;
-							if (
-								link.hash &&
-								link.pathname === location.pathname &&
-								link.search === location.search
-							)
-								drawer.current?.close("navigate");
-						}}
-						aria-current={current === entry ? "page" : undefined}
-					>
-						<Icon name={entry.icon ?? entry.view} />
-						<span>{entry.label}</span>
-					</a>
-				));
+				const links = visible.map((entry) => {
+					const mode = accessMode(entry, permissions);
+					const accessTitle =
+						mode === "edit" ? "Dapat input / ubah" : "Hanya lihat";
+					return (
+						<a
+							key={urlOf(entry)}
+							title={`${entry.label} · ${accessTitle}`}
+							aria-label={`${entry.label} (${accessTitle})`}
+							href={urlOf(entry)}
+							onClick={(e) => {
+								// Hash changes inside the same workspace do not unmount the mobile drawer.
+								if (
+									!expanded ||
+									e.ctrlKey ||
+									e.metaKey ||
+									e.shiftKey ||
+									e.altKey
+								)
+									return;
+								const link = e.currentTarget;
+								if (
+									link.hash &&
+									link.pathname === location.pathname &&
+									link.search === location.search
+								)
+									drawer.current?.close("navigate");
+							}}
+							aria-current={current === entry ? "page" : undefined}
+						>
+							<Icon name={entry.icon ?? entry.view} />
+							<span className="side-label">{entry.label}</span>
+							{entry.view !== "home" && (
+								<span
+									className={`side-access side-access-${mode}`}
+									title={accessTitle}
+									aria-hidden="true"
+								>
+									<Icon name={mode === "edit" ? "pencil" : "eye"} />
+								</span>
+							)}
+						</a>
+					);
+				});
 				if (g.title === "Modul lainnya" && (!compact || expanded))
 					return (
 						<details
@@ -235,6 +253,22 @@ export function Sidebar({
 				{(!compact || expanded) && <CodeSwitch />}
 			</div>
 		</nav>
+	);
+	const accessLegend = (
+		<div className="side-legend" aria-label="Keterangan hak akses menu">
+			<span>
+				<span className="side-access side-access-edit" aria-hidden="true">
+					<Icon name="pencil" />
+				</span>
+				Input / Ubah
+			</span>
+			<span>
+				<span className="side-access side-access-view" aria-hidden="true">
+					<Icon name="eye" />
+				</span>
+				Hanya Lihat
+			</span>
+		</div>
 	);
 	const sizeLabel = compact ? "Perluas navigasi" : "Ringkas navigasi";
 	return (
@@ -288,10 +322,12 @@ export function Sidebar({
 						</button>
 					</div>
 					{nav}
+					{accessLegend}
 				</dialog>
 			) : (
 				nav
 			)}
+			{!compact && accessLegend}
 			<button
 				type="button"
 				className="side-resize"
@@ -330,6 +366,20 @@ export function SessionBar({
 	onChange: (value: string) => void;
 	onExit: () => void;
 }) {
+	const [confirming, setConfirming] = useState(false);
+	const exitDialog = useRef<HTMLDialogElement>(null);
+	const confirmBtn = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		const modal = exitDialog.current;
+		if (!modal) return;
+		if (confirming && !modal.open) {
+			modal.showModal();
+			confirmBtn.current?.focus();
+		} else if (!confirming && modal.open) {
+			modal.close();
+		}
+	}, [confirming]);
+	const roleName = pageFor(user.role).name;
 	return (
 		<div className="session-bar">
 			<div className="crumb">
@@ -369,12 +419,50 @@ export function SessionBar({
 					title="Keluar"
 					aria-label="Keluar"
 					type="button"
-					onClick={onExit}
+					onClick={() => setConfirming(true)}
 					disabled={disabled}
 				>
 					<Icon name="exit" />
 				</button>
 			</div>
+			<dialog
+				ref={exitDialog}
+				className="exit-dialog"
+				aria-labelledby="exit-dialog-title"
+				onClose={() => setConfirming(false)}
+				onClick={(e) => {
+					if (e.target === e.currentTarget) setConfirming(false);
+				}}
+			>
+				<div className="exit-dialog-body">
+					<h2 id="exit-dialog-title">Keluar dari SIA Andira?</h2>
+					<p>
+						Sesi aktif <strong>{user.name}</strong> ({roleName} · {user.unit})
+						akan diakhiri. Anda perlu memasukkan kata sandi saat masuk kembali.
+					</p>
+					<div className="exit-dialog-actions">
+						<button
+							type="button"
+							className="exit-cancel"
+							onClick={() => setConfirming(false)}
+						>
+							Batal
+						</button>
+						<button
+							type="button"
+							ref={confirmBtn}
+							className="exit-confirm"
+							disabled={disabled}
+							onClick={() => {
+								setConfirming(false);
+								onExit();
+							}}
+						>
+							Ya, Keluar
+						</button>
+					</div>
+				</div>
+			</dialog>
 		</div>
 	);
 }

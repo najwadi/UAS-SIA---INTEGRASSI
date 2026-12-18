@@ -196,6 +196,19 @@ export function TransactionTable({
 	const [order, setOrder] = useListValue<string>(title + ".order", "");
 	const [by, direction] = order.split(":");
 	const [picked, setPicked] = useState<CellRow | null>(null);
+	const [narrow, setNarrow] = useState(
+		() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 56rem)").matches,
+	);
+	useEffect(() => {
+		if (typeof matchMedia === "undefined") return;
+		const query = matchMedia("(max-width: 56rem)");
+		const sync = () => setNarrow(query.matches);
+		query.addEventListener("change", sync);
+		return () => query.removeEventListener("change", sync);
+	}, []);
+	const hasLinks = Boolean(links && rows.some((r) => links(r).length > 0));
+	const showInspect = narrow;
+	const showActionCol = showInspect || hasLinks;
 	const [selectedGroup, setGroup] = useListValue<string>(
 		queryKey + ".group",
 		"",
@@ -379,7 +392,9 @@ export function TransactionTable({
 										)}
 									</th>
 								))}
-								<th scope="col">Detail</th>
+								{showActionCol && (
+									<th scope="col">{showInspect ? "Detail" : "Tautan"}</th>
+								)}
 							</tr>
 						</thead>
 						<tbody>
@@ -419,26 +434,31 @@ export function TransactionTable({
 											</td>
 										);
 									})}
-									{
-										<td className="row-links" data-label="Detail">
-											<button
-												type="button"
-												className="inspect-row"
-												onClick={() => setPicked(row)}
-												aria-label={
-													"Lihat detail " +
-													reference(display(row, columns[0][0]))
-												}
-											>
-												Lihat
-											</button>
+									{showActionCol && (
+										<td
+											className="row-links"
+											data-label={showInspect ? "Detail" : "Tautan"}
+										>
+											{showInspect && (
+												<button
+													type="button"
+													className="inspect-row"
+													onClick={() => setPicked(row)}
+													aria-label={
+														"Lihat detail " +
+														reference(display(row, columns[0][0]))
+													}
+												>
+													Lihat
+												</button>
+											)}
 											{links?.(row).map(([href, label]) => (
 												<a href={href} key={href}>
 													{label}
 												</a>
 											))}
 										</td>
-									}
+									)}
 								</tr>
 							))}
 						</tbody>

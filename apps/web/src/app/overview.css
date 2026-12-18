@@ -174,6 +174,9 @@
 	padding: 0 var(--pad) 6px;
 	box-shadow: var(--shadow);
 	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
 	border-radius: var(--panel-radius);
 	background: var(--surface);
 	border: 1px solid var(--line);
@@ -444,4 +447,214 @@ a.dash-line:hover strong {
 	font-weight: 610;
 	min-height: 44px;
 	font-size: var(--text-sm);
+}
+.dash-chart-box {
+	padding: 12px 0 10px;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+.svg-chart {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+.svg-chart-sub {
+	margin: 0;
+	font-size: var(--text-xs);
+	color: var(--muted);
+	font-weight: 540;
+	overflow-wrap: break-word;
+}
+.svg-chart-tip {
+	padding: 6px 10px;
+	border-radius: var(--control-radius);
+	background: #edf5f0;
+	border: 1px solid #c9ddd1;
+	color: var(--forest);
+	font-size: var(--text-xs);
+	line-height: 1.4;
+	overflow-wrap: break-word;
+}
+.workspace .svg-hbar-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	width: 100%;
+	gap: 8px;
+	box-sizing: border-box;
+}
+.workspace .svg-donut-legend {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	width: 100%;
+	gap: 8px;
+	box-sizing: border-box;
+}
+.workspace .svg-hbar-list li {
+	border: 0;
+	border-radius: 6px;
+	padding: 4px 6px;
+	margin: 0;
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.workspace .svg-hbar-list li.is-active,
+.workspace .svg-donut-legend li.is-active {
+	background: #f2f7f4;
+}
+.svg-hbar-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+	min-width: 0;
+	font-size: var(--text-sm);
+}
+.svg-hbar-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--ink);
+	font-weight: 560;
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+.svg-hbar-label i,
+.svg-donut-legend li i {
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+	flex: none;
+}
+.svg-hbar-val,
+.svg-legend-val {
+	display: inline-flex;
+	align-items: baseline;
+	justify-content: flex-end;
+	gap: 6px;
+	flex: 0 0 auto;
+	white-space: nowrap;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.svg-hbar-val strong,
+.svg-legend-val strong {
+	font-size: var(--text-sm);
+	font-weight: 660;
+	color: var(--ink);
+}
+.svg-hbar-val small,
+.svg-legend-val small {
+	font-size: var(--text-xs);
+	color: var(--muted);
+	font-weight: 600;
+}
+.svg-hbar-svg {
+	width: 100%;
+	height: 14px;
+	display: block;
+}
+.svg-hbar-note {
+	font-size: 0.74rem;
+	color: var(--muted);
+	overflow-wrap: break-word;
+}
+.svg-donut-wrap {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+.svg-donut-svg {
+	width: 168px;
+	height: 168px;
+	max-width: 100%;
+	flex: none;
+	display: block;
+	margin: 0 auto;
+}
+.svg-donut-val {
+	font-weight: 740;
+	fill: var(--forest);
+	font-variant-numeric: tabular-nums;
+}
+.svg-donut-lbl {
+	font-size: 10.5px;
+	font-weight: 600;
+	fill: var(--muted);
+}
+.workspace .svg-donut-legend li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-width: 0;
+	width: 100%;
+	margin: 0;
+	padding: 5px 8px;
+	border: 0;
+	border-radius: 6px;
+	min-height: 28px;
+	box-sizing: border-box;
+}
+.svg-legend-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	flex: 1 1 auto;
+}
+.svg-legend-name {
+	font-size: var(--text-sm);
+	color: var(--ink);
+	font-weight: 540;
+	line-height: 1.35;
+	overflow-wrap: break-word;
+	min-width: 0;
+}
+.svg-trend-svg {
+	width: 100%;
+	height: auto;
+	max-height: 185px;
+	display: block;
+}
+.svg-trend-top {
+	font-size: 9.5px;
+	font-weight: 680;
+	fill: var(--forest);
+}
+.svg-trend-lbl {
+	font-size: 9.5px;
+	font-weight: 560;
+	fill: var(--muted);
+}
+.pay-panel.pay-composition,
+.pay-panel.pay-trend,
+.pay-panel.attendance {
+	container-type: inline-size;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+.pay-panel .svg-chart {
+	margin-top: 10px;
 }

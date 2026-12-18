@@ -57,13 +57,14 @@
 	font-weight: 480;
 	letter-spacing: 0;
 }
-.sign-scene .portal-brand svg {
-	color: white;
-	background: var(--deep);
+.sign-scene .portal-brand svg,
+.sign-scene .portal-brand .brand-mark {
+	background: #fffffffa;
 	border-radius: 9px;
-	padding: 6px;
-	width: 40px;
-	height: 40px;
+	padding: 6px 8px;
+	width: 50px;
+	height: 38px;
+	object-fit: contain;
 	flex: none;
 }
 .sign-caption {

@@ -566,7 +566,12 @@ export function Workspace() {
 				</a>
 				{user && (
 					<>
-						<Sidebar items={items} active={active} role={user.role} />
+						<Sidebar
+							items={items}
+							active={active}
+							role={user.role}
+							permissions={user.permissions}
+						/>
 						<SessionBar
 							user={user}
 							active={title}

@@ -33,7 +33,7 @@ const web = await build({
 	assetNames: "[name]-[hash]",
 	publicPath: assets,
 	plugins: pages ? [projectLinks] : [],
-	loader: { ".jpg": "file", ".woff2": "file" },
+	loader: { ".jpg": "file", ".png": "file", ".woff2": "file" },
 	define: {
 		"process.env.NODE_ENV": '"production"',
 		__ANDIRA_API_ORIGIN__: JSON.stringify(pages ? cloudAPI : ""),
@@ -58,7 +58,7 @@ if (pages) {
 	const output = mkdtempSync(resolve(".cache/public-"));
 	mkdirSync(resolve(output, "assets"));
 	for (const f of web.outputFiles) {
-		if (!/\.(woff2|css|js|jpg)$/.test(f.path)) throw Error("Unexpected web file");
+		if (!/\.(woff2|css|js|jpg|png)$/.test(f.path)) throw Error("Unexpected web file");
 		if (f.path.endsWith(".js") && f.text.includes('/workspace?')) throw Error("Unmapped link");
 		write(resolve(output, "assets", basename(f.path)), f.contents);
 	}

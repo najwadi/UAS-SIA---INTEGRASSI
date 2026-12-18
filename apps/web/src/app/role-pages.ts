@@ -1,4 +1,5 @@
 import type { DemoRole } from "../../../../shared/demo-accounts";
+import { workflows } from "../../../../shared/hr-workflows";
 
 export type Destination = {
 	view: string;
@@ -250,6 +251,128 @@ const pages: Record<DemoRole, Page> = {
 };
 export const pageFor = (role: string): Page =>
 	Object.hasOwn(pages, role) ? pages[role as DemoRole] : page("Ruang kerja");
+export function accessMode(
+	entry: Destination,
+	permissions: string[],
+): "edit" | "view" {
+	const has = (p: string) => permissions.includes(p);
+	const any = (...ps: string[]) => ps.some(has);
+	const suffix = entry.suffix ?? "";
+	switch (entry.view) {
+		case "dashboard":
+			if (suffix.includes("queue=verify"))
+				return has("payroll.verify") ? "edit" : "view";
+			if (suffix.includes("queue=payment"))
+				return any("finance.write", "finance.reconcile") ? "edit" : "view";
+			return "view";
+		case "reports":
+		case "stock":
+		case "ledger":
+			return "view";
+		case "profile":
+			return "edit";
+		case "periods":
+			return has("period") ? "edit" : "view";
+		case "masters":
+			return has("master") ? "edit" : "view";
+		case "documents":
+			return any("write", "approve", "post") ? "edit" : "view";
+		case "hr":
+			return any("hr.write", "hr.attendance", "hr.cutoff") ? "edit" : "view";
+		case "payroll":
+			return any(
+				"payroll.write",
+				"payroll.verify",
+				"payroll.approve",
+				"payroll.post",
+				"payroll.config",
+				"payroll.batch",
+			)
+				? "edit"
+				: "view";
+		case "finance":
+			if (suffix === "#rekonsiliasi")
+				return has("finance.reconcile") ? "edit" : "view";
+			if (suffix === "#voucher")
+				return any("finance.write", "finance.approve") ? "edit" : "view";
+			return any(
+				"finance.write",
+				"finance.approve",
+				"finance.reconcile",
+				"finance.bank",
+			)
+				? "edit"
+				: "view";
+		case "production":
+			if (suffix === "#timbang" || suffix === "#mutu")
+				return has("inspect") ? "edit" : "view";
+			if (suffix === "#batch") return has("production.work") ? "edit" : "view";
+			if (suffix === "#biaya")
+				return any("production.work", "approve", "post") ? "edit" : "view";
+			if (
+				suffix === "#laporan-batch" ||
+				suffix === "#karantina" ||
+				suffix === "#riwayat-produksi"
+			)
+				return "view";
+			return any("production.work", "inspect", "approve", "post")
+				? "edit"
+				: "view";
+		case "sales":
+			if (suffix === "&area=laporan") return "view";
+			if (suffix === "&area=pengiriman")
+				return any("write", "inspect") ? "edit" : "view";
+			if (suffix === "&area=invoice")
+				return any("finance.write", "finance.reconcile", "approve")
+					? "edit"
+					: "view";
+			if (suffix === "&area=pesanan")
+				return any("sales.write", "approve") ? "edit" : "view";
+			return any(
+				"sales.write",
+				"write",
+				"inspect",
+				"finance.write",
+				"finance.reconcile",
+				"approve",
+			)
+				? "edit"
+				: "view";
+		case "purchase": {
+			if (suffix.startsWith("&create=")) {
+				const kind = suffix.slice(8);
+				if (kind === "INS") return has("inspect") ? "edit" : "view";
+				if (kind === "INV")
+					return any("finance.write", "post", "write") ? "edit" : "view";
+				if (kind === "BUD") return has("master") ? "edit" : "view";
+				return any("write", "approve") ? "edit" : "view";
+			}
+			if (suffix === "#sisa-po" || suffix === "#utang") return "view";
+			if (suffix === "#anggaran") return has("master") ? "edit" : "view";
+			if (suffix === "#dokumen-beli")
+				return any("write", "approve", "post", "inspect") ? "edit" : "view";
+			return any("write", "approve", "post", "inspect", "master")
+				? "edit"
+				: "view";
+		}
+		case "support": {
+			const match = /kind=([^&#]+)/.exec(suffix);
+			if (match && Object.hasOwn(workflows, match[1])) {
+				const wf = workflows[match[1]];
+				return has(wf.create) || wf.steps.some((s) => has(s.permission))
+					? "edit"
+					: "view";
+			}
+			return Object.values(workflows).some(
+				(wf) => has(wf.create) || wf.steps.some((s) => has(s.permission)),
+			)
+				? "edit"
+				: "view";
+		}
+		default:
+			return "view";
+	}
+}
 export function menuFor(role: string, items: Record<string, string>) {
 	const config = pageFor(role);
 	const main = [

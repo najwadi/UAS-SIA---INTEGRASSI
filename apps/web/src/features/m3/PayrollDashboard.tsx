@@ -1,4 +1,5 @@
-import {ErrorHelp} from "../../app/ErrorHelp";
+import { ErrorHelp } from "../../app/ErrorHelp";
+import { DonutChart, TrendBarChart } from "../../app/Charts";
 import { Reference } from "../../app/References";
 import { focusSection } from "../../app/destinations";
 import { Flow, CashSummary } from "../../app/UnitOverview";
@@ -183,12 +184,21 @@ function PayrollStatus({ period }: { period: Period }) {
 	);
 }
 function Attendance({ days }: { days: Day[] }) {
-	const varied =
-		new Set(
-			days.map((d) =>
-				Number(d.total) ? Number(d.present) / Number(d.total) : 0,
-			),
-		).size > 1;
+	const items = days.slice(0, 7).map((d) => {
+		const total = Number(d.total);
+		const present = Number(d.present);
+		const pct = total > 0 ? Math.round((present / total) * 100) : 0;
+		return {
+			label: new Date(d.day + "T00:00:00").toLocaleDateString("id-ID", {
+				day: "numeric",
+				month: "short",
+			}),
+			value: `${present}/${total} hadir (${pct}%)`,
+			size: pct,
+			note: `${pct}%`,
+			color: pct >= 90 ? "#176b4a" : pct >= 75 ? "#c78524" : "#b83b3b",
+		};
+	});
 	return (
 		<section className="pay-panel attendance">
 			<div className="panel-top">
@@ -198,22 +208,11 @@ function Attendance({ days }: { days: Day[] }) {
 				</a>
 			</div>
 			{days.length ? (
-				days.map((d) => (
-					<div className="pay-day" key={d.day}>
-						<span>{formatDay(d.day)}</span>
-						{varied && Number(d.total) > 0 && (
-							<meter
-								aria-label={"Kehadiran " + d.day}
-								min={0}
-								max={Number(d.total)}
-								value={Number(d.present)}
-							/>
-						)}
-						<strong>
-							{d.present} / {d.total} hadir
-						</strong>
-					</div>
-				))
+				<TrendBarChart
+					subtitle="Rasio kehadiran harian terhadap total karyawan tercatat (%)"
+					items={items}
+					max={100}
+				/>
 			) : (
 				<p className="quiet">Belum ada catatan presensi.</p>
 			)}
@@ -639,29 +638,87 @@ export function PayrollDashboard({ user }: { user: User }) {
 						</section>
 					)}
 					<PayInbox rows={taskRows} hr={hr} />
+					{r && Number(r.gross) > 0 && (
+						<section className="pay-panel pay-composition">
+							<div className="panel-top">
+								<h2>Komposisi payroll aktif</h2>
+								<span>{periodName(r)}</span>
+							</div>
+							<DonutChart
+								subtitle="Proporsi gaji bersih, potongan, dan sisa utang gaji terhadap bruto"
+								centerLabel="Total bruto"
+								centerValue={money(String(r.gross)).replace(/,00$/, "")}
+								segments={
+									r.state === "posted"
+										? [
+												{
+													label: "Gaji dibayar",
+													value: money(
+														String(Math.max(0, Number(r.net) - Number(r.outstanding))),
+													).replace(/,00$/, ""),
+													size: Math.max(0, Number(r.net) - Number(r.outstanding)),
+													color: "#176b4a",
+												},
+												{
+													label: "Sisa utang gaji",
+													value: money(String(r.outstanding)).replace(/,00$/, ""),
+													size: Math.max(0, Number(r.outstanding)),
+													color: "#c78524",
+												},
+												{
+													label: "Potongan",
+													value: money(String(r.withholding)).replace(/,00$/, ""),
+													size: Math.max(0, Number(r.withholding)),
+													color: "#3b6ea5",
+												},
+											]
+										: [
+												{
+													label: "Gaji bersih",
+													value: money(String(r.net)).replace(/,00$/, ""),
+													size: Math.max(0, Number(r.net)),
+													color: "#176b4a",
+												},
+												{
+													label: "Potongan",
+													value: money(String(r.withholding)).replace(/,00$/, ""),
+													size: Math.max(0, Number(r.withholding)),
+													color: "#3b6ea5",
+												},
+											]
+								}
+							/>
+						</section>
+					)}
 					{hr ? (
 						<Attendance days={days} />
 					) : (
-						runs.length > 1 && (
+						runs.length > 0 && (
 							<section className="pay-panel pay-trend">
-								<h2>Gaji bersih per periode</h2>
-								{runs.slice(0, 5).map((x) => (
-									<div key={x.id} className="pay-day">
-										<span>{periodName(x)}</span>
-										<strong>{money(String(x.net))}</strong>
-										{Number(x.net) >= 0 && (
-											<meter
-												aria-label={"Gaji bersih " + periodName(x)}
-												min={0}
-												max={Math.max(
-													1,
-													...runs.slice(0, 5).map((v) => Number(v.net)),
-												)}
-												value={Number(x.net)}
-											/>
-										)}
-									</div>
-								))}
+								<div className="panel-top">
+									<h2>Gaji bersih per periode</h2>
+									<span>{Math.min(5, runs.length)} periode</span>
+								</div>
+								<TrendBarChart
+									subtitle="Perbandingan total gaji bersih (take-home pay) antar periode"
+									items={runs
+										.slice(0, 5)
+										.reverse()
+										.map((x) => {
+											const netNum = Math.max(0, Number(x.net));
+											const shortVal =
+												netNum >= 1_000_000
+													? `Rp${(netNum / 1_000_000).toFixed(1).replace(".", ",")} jt`
+													: money(String(x.net)).replace(/,00$/, "");
+											return {
+												label: `${x.month_key} ${x.kind === "thr" ? "THR" : "Reg"}`,
+												value: money(String(x.net)).replace(/,00$/, ""),
+												size: netNum,
+												note: shortVal,
+												color: x.id === r?.id ? "#176b4a" : "#6c8578",
+											};
+										})}
+								/>
 							</section>
 						)
 					)}

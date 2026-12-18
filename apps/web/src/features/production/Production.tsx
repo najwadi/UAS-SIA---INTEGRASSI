@@ -366,6 +366,34 @@ export function Production({
 						</label>
 						<Form
 							title="Catat pemakaian dan hasil"
+ summary={v=>{
+ let rawInput=0n;
+ for(let i=0;"stock"+i in v;i++){
+  const q=parseUnits(v["qty"+i],3);
+  const s=report.stocks[opts.findIndex(([id])=>id===v["stock"+i])];
+  if(q!==null&&q>0n&&s&&(s.item==="TBS"||s.location==="ULANG"))rawInput+=q;
+ }
+ const cpo=parseUnits(v.cpo,3), pk=parseUnits(v.pk,3);
+ const batch=drafts.find(r=>String(r.id)===v.batchId);
+ if(rawInput<=0n&&!batch)return null;
+ const pct=(part:bigint,total:bigint)=>total>0n?decimal(fixed((part*10000n+total/2n)/total,2))+"%":"—";
+ const effective=batch?Math.max(0,Number(batch.shift_minutes)-Number(batch.downtime)):0;
+ const capacity=BigInt(effective)*500000n;
+ const cpoVal=cpo!==null&&cpo>=0n?cpo:0n;
+ const pkVal=pk!==null&&pk>=0n?pk:0n;
+ const susut=rawInput>cpoVal+pkVal?rawInput-cpoVal-pkVal:0n;
+ return <div className="andira-calc" aria-live="polite">
+  <strong>Indikator pengolahan real-time</strong>
+  <div className="calc-values">
+   <div><span>Total TBS / olah ulang</span><strong>{decimal(fixed(rawInput,3))} kg</strong></div>
+   <div><span>Utilisasi kapasitas (30 ton/jam)</span><strong>{capacity>0n?`${pct(rawInput,capacity)} · maks ${decimal(fixed(capacity,3).replace(/\.?0+$/,""))} kg`:"Pilih batch draf"}</strong></div>
+   <div><span>OER (Rendemen CPO)</span><strong>{rawInput>0n&&cpo!==null?pct(cpoVal,rawInput):"—"}</strong></div>
+   <div><span>KER (Rendemen PK)</span><strong>{rawInput>0n&&pk!==null?pct(pkVal,rawInput):"—"}</strong></div>
+   <div><span>Susut / ampas proses</span><strong>{rawInput>0n&&cpo!==null&&pk!==null?pct(susut,rawInput):"—"}</strong></div>
+  </div>
+  <small>OER = CPO ÷ bahan baku, KER = PK ÷ bahan baku. Kapasitas efektif dihitung dari durasi efektif shift × 500 kg/menit.</small>
+ </div>;
+ }}
  validate={v=>{
  let rawInput=0n;
  for(let i=0;"stock"+i in v;i++){

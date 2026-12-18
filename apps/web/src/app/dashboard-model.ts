@@ -17,7 +17,22 @@ export type Line = {
 	href?: string;
 	attention?: boolean;
 };
-export type Segment = { label: string; value: string; size: number };
+export type Segment = {
+	label: string;
+	value: string;
+	size: number;
+	color?: string;
+	note?: string;
+};
+export type DashboardChart = {
+	variant: "bars" | "donut" | "trend";
+	subtitle?: string;
+	centerLabel?: string;
+	centerValue?: string;
+	max?: number;
+	showPercent?: boolean;
+	segments: Segment[];
+};
 export type Panel = {
 	id?: string;
 	title: string;
@@ -25,6 +40,7 @@ export type Panel = {
 	lines: Line[];
 	empty?: string;
 	breakdown?: { label: string; segments: Segment[] };
+	chart?: DashboardChart;
 	limit?: number;
 };
 export type Board = {

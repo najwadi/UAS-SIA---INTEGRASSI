@@ -158,6 +158,35 @@ export async function buying(warehouse: boolean): Promise<Board> {
 	const open = pr.filter(
 		(r) => !docs.some((d) => d.kind === "RFQ" && d.parent_id === r.id),
 	);
+	const statusCounts: Record<string, number> = {
+		Terposting: 0,
+		"Disetujui / Dikirim": 0,
+		Diajukan: 0,
+		"Draf / Revisi": 0,
+	};
+	for (const d of docs) {
+		const s = String(d.state);
+		if (s === "posted") statusCounts.Terposting++;
+		else if (s === "approved" || s === "sent") statusCounts["Disetujui / Dikirim"]++;
+		else if (s === "submitted") statusCounts.Diajukan++;
+		else statusCounts["Draf / Revisi"]++;
+	}
+	const docChart: Panel = {
+		title: "Status dokumen pengadaan",
+		link: register("purchase#dokumen-beli"),
+		lines: [],
+		chart: docs.length
+			? {
+					variant: "donut",
+					subtitle: "Sebaran status seluruh dokumen pengadaan di unit",
+					centerLabel: "Total dokumen",
+					centerValue: String(docs.length),
+					segments: Object.entries(statusCounts)
+						.filter(([, n]) => n > 0)
+						.map(([label, n]) => ({ label, value: n + " dok", size: n })),
+				}
+			: undefined,
+	};
 	return {
 		action: go("Minta penawaran", "purchase&create=RFQ"),
 		metrics: [
@@ -197,8 +226,9 @@ export async function buying(warehouse: boolean): Promise<Board> {
 			go("Buat pesanan", "purchase&create=PO"),
 		],
 		panels: [
-			log,
 			budgetPanel(budgets),
+			docChart,
+			log,
 			{
 				title: "Tagihan pemasok",
 				link: register("purchase#utang"),
@@ -269,6 +299,85 @@ export async function factory(inspector: boolean): Promise<Board> {
 			),
 		),
 	};
+	const input = sum(batches, "raw_qty", 3);
+	const output = (key: string) =>
+		sum(
+			outputs.filter((r) => r.item === key),
+			"qty",
+			3,
+		);
+	const cpoOut = output("CPO"),
+		pkOut = output("PK"),
+		susutOut = input > cpoOut + pkOut ? input - cpoOut - pkOut : 0n;
+	const capacityChart: Panel = {
+		title: "Utilisasi kapasitas (30 ton/jam efektif)",
+		link: register("production#laporan-batch"),
+		lines: [],
+		chart: batches.length
+			? {
+					variant: "bars",
+					subtitle: "Realisasi olah TBS terhadap kapasitas efektif shift (500 kg/menit)",
+					max: 100,
+					showPercent: false,
+					segments: batches.slice(0, 5).map((b) => {
+						const effMin = Math.max(0, Number(b.shift_minutes) - Number(b.downtime));
+						const capKg = effMin * 500;
+						const rawKg = Number(b.raw_qty);
+						const pct = capKg > 0 ? Math.min(100, (rawKg / capKg) * 100) : 0;
+						return {
+							label: `${b.reference} (${b.shift_name})`,
+							value: `${pct.toFixed(1).replace(".", ",")}%`,
+							size: pct,
+							note: `${kg(b.raw_qty)} / ${kg(capKg)} · efektif ${effMin} mnt`,
+							color: pct > 90 ? "#c78524" : "#176b4a",
+						};
+					}),
+				}
+			: undefined,
+	};
+	const yieldChart: Panel = {
+		title: "Komposisi hasil pengolahan",
+		link: register("production#karantina"),
+		lines: [],
+		chart:
+			input > 0n
+				? {
+						variant: "donut",
+						subtitle: `Proporsi CPO, PK, dan susut terhadap ${kg(fixed(input, 3))} TBS diolah`,
+						centerLabel: "TBS diolah",
+						centerValue: kg(fixed(input, 3)),
+						segments: [
+							{ label: "CPO", value: kg(fixed(cpoOut, 3)), size: Number(cpoOut), color: "#176b4a" },
+							{ label: "PK (Kernel)", value: kg(fixed(pkOut, 3)), size: Number(pkOut), color: "#c78524" },
+							{ label: "Susut / ampas", value: kg(fixed(susutOut, 3)), size: Number(susutOut), color: "#6c8578" },
+						],
+					}
+				: undefined,
+	};
+	const netTbs = sum(tickets, "net_qty", 3);
+	const acceptedTbs = sum(tickets, "accepted", 3);
+	const unripeTbs = sum(tickets, "unripe_qty", 3);
+	const totalDedTbs = sum(tickets, "deduction", 3);
+	const otherDedTbs = totalDedTbs > unripeTbs ? totalDedTbs - unripeTbs : 0n;
+	const sortingChart: Panel = {
+		title: "Mutu sortasi TBS",
+		link: register("production#tiket"),
+		lines: [],
+		chart:
+			netTbs > 0n
+				? {
+						variant: inspector ? "donut" : "bars",
+						subtitle: `Total netto ${kg(fixed(netTbs, 3))} dari ${tickets.length} tiket timbang`,
+						centerLabel: "Netto TBS",
+						centerValue: kg(fixed(netTbs, 3)),
+						segments: [
+							{ label: "Buah diterima", value: kg(fixed(acceptedTbs, 3)), size: Number(acceptedTbs), color: "#176b4a" },
+							{ label: "Buah mentah", value: kg(fixed(unripeTbs, 3)), size: Number(unripeTbs), color: "#c78524" },
+							{ label: "Potongan lain", value: kg(fixed(otherDedTbs, 3)), size: Number(otherDedTbs), color: "#b83b3b" },
+						],
+					}
+				: undefined,
+	};
 	if (inspector)
 		return {
 			action: quarantine.length
@@ -317,18 +426,13 @@ export async function factory(inspector: boolean): Promise<Board> {
 				go("Riwayat QC", "production#riwayat-produksi"),
 			],
 			panels: [
+				sortingChart,
+				yieldChart,
+				capacityChart,
 				quarantine.length ? q : history,
-				quarantine.length ? history : q,
 				t,
 			],
 		};
-	const input = sum(batches, "raw_qty", 3);
-	const output = (key: string) =>
-		sum(
-			outputs.filter((r) => r.item === key),
-			"qty",
-			3,
-		);
 	const yieldRate = (value: bigint) =>
 		input > 0n
 			? qty(fixed((value * 10000n + input / 2n) / input)) + "% rendemen"
@@ -372,6 +476,9 @@ export async function factory(inspector: boolean): Promise<Board> {
 			go("Laporan batch", "production#laporan-batch"),
 		],
 		panels: [
+			capacityChart,
+			yieldChart,
+			sortingChart,
 			{
 				title: "Batch produksi",
 				link: register("production#laporan-batch"),
@@ -391,16 +498,6 @@ export async function factory(inspector: boolean): Promise<Board> {
 				),
 			},
 			{
-				title: "Komposisi hasil",
-				lines: [],
-				breakdown: outputs.length
-					? {
-							label: "Total hasil " + weight(outputs, "qty"),
-							segments: products,
-						}
-					: undefined,
-			},
-			{
 				title: "Persediaan milik perusahaan",
 				link: go("Buka stok", "stock"),
 				lines: pools.map((r) =>
@@ -412,7 +509,6 @@ export async function factory(inspector: boolean): Promise<Board> {
 					),
 				),
 			},
-			q,
 		],
 	};
 }
@@ -435,6 +531,52 @@ export async function revenue(): Promise<Board> {
 		go("Piutang", "sales&area=laporan"),
 	];
 	const [order, shipping, billing, report] = flow;
+	const grossBilled = sum(invoices, "net") + sum(invoices, "tax");
+	const collected = grossBilled > outstanding ? grossBilled - outstanding : 0n;
+	const collectionChart: Panel = {
+		title: "Realisasi penagihan & piutang",
+		link: register("sales&area=laporan"),
+		lines: [],
+		chart:
+			grossBilled > 0n
+				? {
+						variant: "donut",
+						subtitle: "Total invoice (termasuk pajak) yang sudah tertagih vs sisa piutang",
+						centerLabel: "Total tagihan",
+						centerValue: amount(fixed(grossBilled)),
+						segments: [
+							{ label: "Tertagih / lunas", value: amount(fixed(collected)), size: Number(collected), color: "#176b4a" },
+							{ label: "Sisa piutang", value: amount(fixed(outstanding)), size: Number(outstanding), color: "#c78524" },
+						],
+					}
+				: undefined,
+	};
+	const cpoFree = sum(
+		lots.filter((l) => l.item === "CPO"),
+		"free",
+		3,
+	);
+	const pkFree = sum(
+		lots.filter((l) => l.item === "PK"),
+		"free",
+		3,
+	);
+	const stockChart: Panel = {
+		title: "Stok siap jual per produk",
+		link: go("Buka stok", "stock"),
+		lines: [],
+		chart:
+			cpoFree + pkFree > 0n
+				? {
+						variant: "bars",
+						subtitle: "Total lot QC bebas siap dialokasikan ke pesanan",
+						segments: [
+							{ label: "CPO siap jual", value: kg(fixed(cpoFree, 3)), size: Number(cpoFree), color: "#176b4a" },
+							{ label: "PK siap jual", value: kg(fixed(pkFree, 3)), size: Number(pkFree), color: "#c78524" },
+						],
+					}
+				: undefined,
+	};
 	return {
 		action: go("Kelola pesanan", "sales&area=pesanan"),
 		metrics: [
@@ -469,6 +611,8 @@ export async function revenue(): Promise<Board> {
 		],
 		flow,
 		panels: [
+			collectionChart,
+			stockChart,
 			{
 				title: "Invoice pelanggan",
 				link: register("sales&area=invoice"),

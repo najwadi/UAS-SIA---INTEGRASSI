@@ -142,11 +142,13 @@ export function Amounts({kind,v,d,masters}:{kind:string;v:Values;d:Data;masters:
  }
  if(!rows.length)return null;
  const sub=rows.reduce((s,x)=>s+x.net,0n),tax=rows.reduce((s,x)=>s+x.tax,0n),total=sub+tax,deposit=rows.reduce((s,x)=>s+x.deposit,0n);
+ const taxPct=sub>0n?decimal(fixed((tax*10000n+sub/2n)/sub,2))+"%":"0%";
+ const dpPct=total>0n?decimal(fixed((deposit*10000n+total/2n)/total,2))+"%":"0%";
  return <div className="andira-calc" aria-live="polite">{alerts}
  <strong>{kind==="contracts"?"Simulasi nilai pesanan":kind==="invoices"?"Perkiraan tagihan":"Perhitungan dari kontrak"}</strong>
  {rows.map((l,i)=><small key={i}>{rows.length>1?"Baris "+(i+1)+" · ":""}{decimal(fixed(l.grams,3).replace(/\.?0+$/,""))} kg × {rp(l.price)}/kg = {rp(l.net)} + pajak {l.percent}% ({rp(l.tax)})</small>)}
- <div className="calc-values"><div><span>Harga sebelum pajak</span><strong>{rp(sub)}</strong></div><div><span>Pajak kontrak</span><strong>{rp(tax)}</strong></div><div><span>Total termasuk pajak</span><strong>{rp(total)}</strong></div>
- {kind!=="invoices"&&<div><span>Uang muka wajib</span><strong>{rp(deposit)}</strong></div>}</div>
+ <div className="calc-values"><div><span>Harga sebelum pajak</span><strong>{rp(sub)}</strong></div><div><span>Pajak kontrak ({taxPct})</span><strong>{rp(tax)}</strong></div><div><span>Total termasuk pajak</span><strong>{rp(total)}</strong></div>
+ {kind!=="invoices"&&<div><span>Uang muka wajib ({dpPct})</span><strong>{rp(deposit)}</strong></div>}</div>
  {kind==="contracts"&&<small>{deposit>total?"Nominal uang muka melebihi contoh total ini. ":""}Uang muka dihitung ulang sesuai jumlah kg pada pesanan. Simulasi ini tidak mencatat transaksi.</small>}
  {kind==="invoices"&&<small>Nilai akhir mengikuti akumulasi dan pembulatan setiap penyerahan. Pembayaran yang sudah diterima tetap dialokasikan terpisah.</small>}
  </div>;

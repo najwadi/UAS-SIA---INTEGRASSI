@@ -87,6 +87,8 @@
 }
 .pay-column {
 	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
 	display: grid;
 	gap: 20px;
 	grid-template-columns: minmax(0, 1fr);
@@ -96,6 +98,10 @@
 	padding: var(--pad);
 	box-shadow: var(--shadow);
 	container-type: inline-size;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
 }
 .panel-top,
 .pay-day,
